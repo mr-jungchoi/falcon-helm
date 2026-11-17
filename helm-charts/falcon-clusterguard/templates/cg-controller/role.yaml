@@ -25,7 +25,6 @@ rules:
       - get
       - list
       - watch
-      - update
   - apiGroups:
     - coordination.k8s.io
     resources:
