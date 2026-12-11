@@ -53,6 +53,7 @@ built around a single container image.
   - [DaemonSet Mode](#daemonset-mode)
   - [Image Analyzer Credentials](#image-analyzer-credentials)
   - [Image Analyzer Options](#image-analyzer-options)
+- [Network Requirements](#network-requirements)
 - [OpenShift Compatibility](#openshift-compatibility)
 - [Uninstall Helm Chart](#uninstall-helm-chart)
   - [Remove FCG Permanently](#remove-fcg-permanently)
@@ -1131,6 +1132,110 @@ The Image Analyzer TLS certificate settings (`imageAnalyzer.iarAgentService.auto
 `certExpiration`, and `domainName`) are documented in [Certificate Management](#certificate-management).
 AKS registry authentication (`azure.*`) and the GKE metadata-server init container (`gke.enabled`) are in
 [Cloud Provider Configuration](#cloud-provider-configuration).
+
+## Network Requirements
+
+FCG components run in one namespace (`falcon-system` by default). If your cluster enforces
+NetworkPolicy, allow the flows below. The chart can create the ingress policies and an allow-all
+egress policy for you; see [Using the chart's NetworkPolicies](#using-the-charts-networkpolicies).
+
+> [!IMPORTANT]
+> **Upgrading from `falcon-sensor`:** the node sensor now connects to the clusterguard controller. A policy that denies ingress to the FCG namespace blocks that connection, even if it worked with the earlier charts.
+> An egress default-deny in that namespace now also applies to the clusterguard controller and image analyzer.
+
+### Ingress
+
+| Destination pod         | Port    | From                                    | Purpose                                                  |
+|:------------------------|:--------|:----------------------------------------|:---------------------------------------------------------|
+| clusterguard controller | `50051` | Node sensor on every node               | Kubernetes metadata over gRPC with mutual TLS            |
+| clusterguard controller | `4443`  | kube-apiserver, image analyzer, kubelet | Admission webhook, install guard, scan results, probes   |
+| clusterguard controller | `4080`  | kubelet                                 | Watcher health probes                                    |
+| image analyzer          | `8001`  | clusterguard controller                 | Image scan requests                                      |
+
+Allow the pod ports, not the Service ports. `4443`, `4080` and `8001` follow
+`clusterguardController.webhookPort`, `clusterguardController.watcherPort` and
+`imageAnalyzer.iarAgentService.httpPort`.
+
+The node sensor uses `hostNetwork: true`, so pod and namespace selectors cannot match it. Allow its
+source address instead:
+
+| CNI                                                 | Node sensor's source address                      | Allow                                      |
+|:----------------------------------------------------|:--------------------------------------------------|:-------------------------------------------|
+| Amazon VPC CNI, Azure CNI, GKE without Dataplane V2 | Node IP (verify on Azure and GKE)                 | The node subnets                           |
+| Calico with IPIP or VXLAN                           | The remote node's tunnel address, in the IP pool  | Each node's tunnel address, or the IP pool |
+| Upstream Cilium                                     | Node identity                                     | `networkPolicy.ingress.cilium=true`        |
+| GKE Dataplane V2                                    | Managed dataplane                                 | See [GKE's Cilium policy documentation](https://cloud.google.com/kubernetes-engine/docs/how-to/configure-cilium-network-policy) |
+
+A node subnet or IP pool also contains pod addresses, so allowing it admits those pods to `50051`
+and `4080` too. To admit only the nodes, list each node address as a `/32`. List Calico tunnel
+addresses with:
+
+```bash
+kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.metadata.annotations.projectcalico\.org/IPv4IPIPTunnelAddr}{.metadata.annotations.projectcalico\.org/IPv4VXLANTunnelAddr}{"\n"}{end}'
+```
+
+With [security groups for pods](https://docs.aws.amazon.com/eks/latest/userguide/security-groups-for-pods.html)
+on EKS, the controller's security group must also allow TCP `50051` from the node security group.
+
+kube-apiserver calls the admission webhook from the control plane, which usually cannot be selected,
+so allow `4443` from any source. If it is blocked, each matching request waits the webhook's 10
+second timeout and, with the default `failurePolicy: Ignore`, is **admitted without policy evaluation**.
+
+### Egress
+
+The chart's NetworkPolicies never restrict egress. If another policy does, for example a namespace
+default-deny, set `networkPolicy.egress.allowAll=true`. NetworkPolicy cannot match hostnames, so the
+CrowdStrike cloud and the registries the image analyzer pulls from can only be allowed by address
+ranges, which change. To write your own egress policy instead, allow:
+
+| Source                                  | Destination                                                                 | Port                          |
+|:----------------------------------------|:----------------------------------------------------------------------------|:------------------------------|
+| clusterguard controller, image analyzer | Cluster DNS                                                                 | `53` TCP/UDP                  |
+| clusterguard controller, image analyzer | kube-apiserver endpoint addresses (not only the Service ClusterIP)          | Usually `443` or `6443`       |
+| clusterguard controller, image analyzer | Cloud metadata and credential endpoints, when used (see below)              | Provider-specific             |
+| clusterguard controller                 | CrowdStrike cloud, or the `falcon.aph` proxy                                | `443`, or `falcon.app`        |
+| image analyzer                          | [CrowdStrike API and upload servers](https://github.com/CrowdStrike/falcon-helm/blob/main/helm-charts/falcon-image-analyzer/README.md#allow-traffic-to-crowdstrike-servers) for your region, or the `imageAnalyzer.proxyConfig` proxy | `443`, or the proxy port |
+| image analyzer                          | Every registry that hosts an image running in the cluster                   | `443`, or the registry's port |
+| image analyzer                          | clusterguard controller pod                                                 | `4443`                        |
+| clusterguard controller                 | image analyzer pod                                                          | `8001`                        |
+
+Metadata endpoints are usually `169.254.169.254` port `80`; GKE Workload Identity Federation without
+Dataplane V2 uses `169.254.169.252` ports `987` and `988`. Identity services such as EKS Pod Identity
+add their own destinations; see your provider's documentation and
+[GKE's metadata egress requirements](https://cloud.google.com/kubernetes-engine/docs/how-to/network-policy).
+With `gke.enabled=true`, the image analyzer does not start until it reaches the metadata server.
+
+### Using the chart's NetworkPolicies
+
+| Parameter                         | Description                                                                                                         | Default |
+|:----------------------------------|:--------------------------------------------------------------------------------------------------------------------|:--------|
+| `networkPolicy.ingress.enabled`   | Create ingress NetworkPolicies for the clusterguard controller and image analyzer                                   | `false` |
+| `networkPolicy.ingress.nodeCIDRs` | Node sensor source ranges (see [Ingress](#ingress)). Required unless `cilium` is set.                               | `[]`    |
+| `networkPolicy.ingress.cilium`    | Render `CiliumNetworkPolicy` with the `host` and `remote-node` entities instead of `nodeCIDRs`                      | `false` |
+| `networkPolicy.egress.allowAll`   | Allow **all egress** from the clusterguard controller and image analyzer. Independent of the ingress settings.      | `false` |
+
+```yaml
+networkPolicy:
+  ingress:
+    enabled: true
+    nodeCIDRs:          # EKS: the node subnets. Calico IPIP: the IP pool and the node network.
+      - 10.0.0.0/19
+      - 10.0.32.0/19
+    # cilium: true      # Upstream Cilium, instead of nodeCIDRs
+  egress:
+    allowAll: true      # Only if the namespace denies egress
+```
+
+The ingress policies isolate the selected pods even without a namespace default-deny. Before rollout,
+check on your CNI that sensors on other nodes than the controller's connect, and that admission and
+image scanning work.
+
+`cilium: true` requires the namespaced `cilium.io/v2/CiliumNetworkPolicy` API; for `helm template`,
+pass `--api-versions cilium.io/v2/CiliumNetworkPolicy`. GKE Dataplane V2 does not provide this API.
+
+The chart creates no policy for a component with `hostNetwork: true`, and no namespace default-deny.
+NetworkPolicies are additive, so no other policy can narrow `egress.allowAll` or the chart's
+any-source rule on `4443`.
 
 ## OpenShift Compatibility
 

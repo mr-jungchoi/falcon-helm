@@ -527,6 +527,26 @@ imageAnalyzer:
     HTTPS_PROXY: ""
     NO_PROXY: ""
 
+# NetworkPolicies for the clusterguard controller and image analyzer pods. Ingress and egress
+# are independent. See "Network Requirements" in the README.
+networkPolicy:
+  ingress:
+    # Create ingress NetworkPolicies admitting the flows FCG needs. This isolates both pods
+    # for ingress even without a namespace default-deny.
+    enabled: false
+    # Source ranges the node sensor connects from: pod selectors cannot select host-network
+    # traffic. Required for controller ingress, and for IAR ingress from a host-network
+    # controller. Calico IPIP/VXLAN: each node's tunnel address, which is in the IP pool.
+    nodeCIDRs: []
+    # Render CiliumNetworkPolicy using the host and remote-node entities instead of nodeCIDRs.
+    # Requires the namespaced cilium.io/v2/CiliumNetworkPolicy API and Cilium enforcement.
+    # Not for GKE Dataplane V2, whose Cilium policy API is the cluster-wide resource.
+    cilium: false
+  egress:
+    # Allow all egress, internal and external, from the controller and IAR, for namespaces
+    # that deny egress. NetworkPolicies are additive, so no other policy can narrow this.
+    allowAll: false
+
 # Deploys the test suite during install for testing purposes.
 testing:
   enabled: false
