@@ -20,7 +20,9 @@ rules:
   - ""
   resources:
   - namespaces
+  {{- if .Values.container.enabled }}
   - secrets
+  {{- end }}
   {{- if .Values.node.enabled }}
   - pods
   - services
