@@ -17,7 +17,7 @@ must configure any applicable host policies separately.
 {{- $iarPolicy := and (eq (include "falcon-clusterguard.imageAnalyzerEnabled" .) "true") (not $iar.hostNetwork) }}
 {{- if .Values.networkPolicy.ingress.enabled }}
 {{- $np := .Values.networkPolicy.ingress }}
-{{- $iarFromNodes := and $iarPolicy $cg.hostNetwork }}
+{{- $iarFromNodes := and $iarPolicy $cg.hostNetwork (eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false") }}
 {{- if and $np.cilium (or $controllerPolicy $iarPolicy) (not (.Capabilities.APIVersions.Has "cilium.io/v2/CiliumNetworkPolicy")) }}
 {{- fail "networkPolicy.ingress.cilium requires the namespaced cilium.io/v2/CiliumNetworkPolicy API and Cilium enforcement. GKE Dataplane V2 alone is not sufficient; CiliumClusterwideNetworkPolicy is a different API. For offline rendering only, pass --api-versions cilium.io/v2/CiliumNetworkPolicy." }}
 {{- end }}
@@ -172,6 +172,8 @@ metadata:
 spec:
   # Allows every destination. NetworkPolicies are additive, so no other policy can narrow this.
   podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
     matchExpressions:
       - key: app
         operator: In
