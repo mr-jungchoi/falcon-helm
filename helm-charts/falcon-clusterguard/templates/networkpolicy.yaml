@@ -1,0 +1,188 @@
+{{- /*
+Opt-in NetworkPolicies for the pods FCG owns in its namespace. Ingress and egress are enabled
+independently. Validate the documented flows on the target CNI/version before rollout; the
+ingress policies also isolate previously open pods.
+
+The node sensor runs with hostNetwork, so its gRPC connection to the controller arrives from a
+node or tunnel address on the targeted CNIs. Pod and namespace selectors cannot reliably select
+that source: use observed networkPolicy.ingress.nodeCIDRs, or Cilium host and remote-node entities.
+
+Host-network policy behavior is CNI-dependent. Skip policies for host-network pods; operators
+must configure any applicable host policies separately.
+*/ -}}
+{{- $ns := include "falcon-clusterguard.namespace" . }}
+{{- $cg := .Values.clusterguardController }}
+{{- $iar := .Values.imageAnalyzer }}
+{{- $controllerPolicy := and (eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false") (not $cg.hostNetwork) }}
+{{- $iarPolicy := and (eq (include "falcon-clusterguard.imageAnalyzerEnabled" .) "true") (not $iar.hostNetwork) }}
+{{- if .Values.networkPolicy.ingress.enabled }}
+{{- $np := .Values.networkPolicy.ingress }}
+{{- $iarFromNodes := and $iarPolicy $cg.hostNetwork (eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false") }}
+{{- if and $np.cilium (or $controllerPolicy $iarPolicy) (not (.Capabilities.APIVersions.Has "cilium.io/v2/CiliumNetworkPolicy")) }}
+{{- fail "networkPolicy.ingress.cilium requires the namespaced cilium.io/v2/CiliumNetworkPolicy API and Cilium enforcement. GKE Dataplane V2 alone is not sufficient; CiliumClusterwideNetworkPolicy is a different API. For offline rendering only, pass --api-versions cilium.io/v2/CiliumNetworkPolicy." }}
+{{- end }}
+{{- if and (not $np.cilium) (empty $np.nodeCIDRs) (or $controllerPolicy $iarFromNodes) }}
+{{- fail "networkPolicy.ingress.nodeCIDRs must list the observed node/tunnel source ranges for standard controller ingress or IAR ingress from a host-network controller. Pod selectors cannot reliably match host-network sources. On supported Cilium installations, use networkPolicy.ingress.cilium=true instead." }}
+{{- end }}
+{{- if and $controllerPolicy (not $np.cilium) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "falcon-clusterguard.controllerName" . }}-ingress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "falcon-clusterguard.cgControllerLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "falcon-clusterguard.cgControllerSelectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # Node sensor gRPC (Service api:443) and kubelet probes.
+    - from:
+        {{- range $np.nodeCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - port: 50051
+          protocol: TCP
+        - port: {{ $cg.watcherPort }}
+          protocol: TCP
+    # Admission webhook and install guard from kube-apiserver, IAR scan results, and kubelet
+    # probes. The apiserver source address cannot be selected portably, so any source is admitted.
+    - ports:
+        - port: {{ $cg.webhookPort }}
+          protocol: TCP
+{{- end }}
+{{- if and $controllerPolicy $np.cilium }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "falcon-clusterguard.controllerName" . }}-ingress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "falcon-clusterguard.cgControllerLabels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "falcon-clusterguard.cgControllerSelectorLabels" . | nindent 6 }}
+  ingress:
+    # Node sensor gRPC (Service api:443) and kubelet probes.
+    - fromEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "50051"
+              protocol: TCP
+            - port: {{ $cg.watcherPort | quote }}
+              protocol: TCP
+    # Admission webhook and install guard from kube-apiserver, IAR scan results, and kubelet probes.
+    - fromEntities:
+        - all
+      toPorts:
+        - ports:
+            - port: {{ $cg.webhookPort | quote }}
+              protocol: TCP
+{{- end }}
+{{- if and $iarPolicy (not $np.cilium) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "falcon-clusterguard.iarName" . }}-ingress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "falcon-clusterguard.iarLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "falcon-clusterguard.iarSelectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # Scan requests from the controller (Service iar-agent-service:443).
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "falcon-clusterguard.cgControllerSelectorLabels" . | nindent 14 }}
+        {{- if $iarFromNodes }}
+        {{- range $np.nodeCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        {{- end }}
+      ports:
+        - port: {{ $iar.iarAgentService.httpPort }}
+          protocol: TCP
+{{- end }}
+{{- if and $iarPolicy $np.cilium }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "falcon-clusterguard.iarName" . }}-ingress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "falcon-clusterguard.iarLabels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "falcon-clusterguard.iarSelectorLabels" . | nindent 6 }}
+  ingress:
+    # Scan requests from the controller (Service iar-agent-service:443).
+    - fromEndpoints:
+        - matchLabels:
+            {{- include "falcon-clusterguard.cgControllerSelectorLabels" . | nindent 12 }}
+      toPorts:
+        - ports:
+            - port: {{ $iar.iarAgentService.httpPort | quote }}
+              protocol: TCP
+    {{- if $iarFromNodes }}
+    - fromEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: {{ $iar.iarAgentService.httpPort | quote }}
+              protocol: TCP
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- $egressApps := list }}
+{{- if $controllerPolicy }}
+{{- $egressApps = append $egressApps (include "falcon-clusterguard.cgControllerSelectorLabels" . | fromYaml | dig "app" "") }}
+{{- end }}
+{{- if $iarPolicy }}
+{{- $egressApps = append $egressApps (include "falcon-clusterguard.iarSelectorLabels" . | fromYaml | dig "app" "") }}
+{{- end }}
+{{- if and .Values.networkPolicy.egress.allowAll $egressApps }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "falcon-clusterguard.name" . }}-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "falcon-clusterguard.labels" . | nindent 4 }}
+spec:
+  # Allows every destination. NetworkPolicies are additive, so no other policy can narrow this.
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          {{- range $egressApps }}
+          - {{ . }}
+          {{- end }}
+  policyTypes:
+    - Egress
+  egress:
+    - {}
+{{- end }}

@@ -1,0 +1,19 @@
+falcon:
+  cid: 1234567890ABCDEF1234567890ABCDEF-12
+clusterName: "test-cluster12.test"
+imageAnalyzer:
+  enabled: true
+  crowdstrikeConfig:
+    clientID: "abcdefABCDEF0123456789abcdefABCD"
+    clientSecret: "abcdefABCDEF0123456789abcdefABCDEF012345"
+# The private ranges cover the node and pod addresses of any kind cluster, so probes and
+# sensors still connect if the CNI enforces the policies.
+networkPolicy:
+  ingress:
+    enabled: true
+    nodeCIDRs:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+  egress:
+    allowAll: true
