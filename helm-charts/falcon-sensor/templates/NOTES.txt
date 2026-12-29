@@ -22,7 +22,6 @@ The default image name to deploy the pod sensor is `falcon-sensor`.
 When utilizing your own registry, an extremely common error on installation is accidentally forgetting to add your containerized
 sensor to your local image registry prior to executing `helm install`. Please read the Helm Chart's readme
 for more deployment considerations.
-{{- if .Values.node.enabled }}
 
 {{- with include "falcon-sensor.plainTextSensitiveValues" . }}
 
@@ -32,6 +31,7 @@ Helm stores release values unencrypted, so anyone who can read Secrets in the re
 with --set. Use an existing Kubernetes Secret or the Secrets Store CSI Driver instead, and encrypt any
 values files you keep, for example with SOPS or Sealed Secrets. See the chart README.{{ "\033[0m" }}
 {{- end }}
+{{- if .Values.node.enabled }}
 
 {{ "\033[33m" }}ANNOUNCEMENT: In January 2027, the Falcon sensor for Linux (DaemonSet), Kubernetes Admission
 Controller (KAC), and Image Assessment at Runtime (IAR) will be consolidated into Falcon Cluster Guard.

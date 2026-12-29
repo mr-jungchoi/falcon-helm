@@ -176,10 +176,40 @@ namespaceOverride should only be used when installing falcon-kac as a subchart o
 Get Falcon CID from global value if it exists
 */}}
 {{- define "falcon-kac.falconCid" -}}
-{{- if and .Values.global.falcon.cid (not .Values.falcon.cid) -}}
+{{- $cid := include "falcon-kac.falconValue" (dict "values" .Values.falcon "key" "cid") -}}
+{{- if and .Values.global.falcon.cid (not $cid) -}}
 {{- .Values.global.falcon.cid -}}
 {{- else -}}
-{{- .Values.falcon.cid | default "" -}}
+{{- $cid -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Value of a falcon.* key, matching the key in any case. falcon.* keys are written as upper-case
+FALCONCTL_OPT_* variables, so falcon.cid and falcon.CID set the same option.
+Usage: include "falcon-kac.falconValue" (dict "values" .Values.falcon "key" "provisioning_token")
+*/}}
+{{- define "falcon-kac.falconValue" -}}
+{{- $key := .key -}}
+{{- range $k, $v := .values -}}
+{{- if and $v (eq (lower $k) $key) -}}{{- $v -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+falcon.provisioning_token, matching the key in any case.
+*/}}
+{{- define "falcon-kac.falconProvisioningToken" -}}
+{{- include "falcon-kac.falconValue" (dict "values" .Values.falcon "key" "provisioning_token") -}}
+{{- end -}}
+
+{{/*
+The falcon.* keys that hold credentials, compared without case. falcon.* keys are written to the ConfigMap
+in upper case, so a key such as falcon.Cid must be left out the same as falcon.cid.
+*/}}
+{{- define "falcon-kac.isFalconCredentialKey" -}}
+{{- if has (lower .) (list "cid" "provisioning_token") -}}
+true
 {{- end -}}
 {{- end -}}
 
@@ -210,11 +240,16 @@ Name of the Secret the chart creates for falcon.cid and falcon.provisioning_toke
 
 {{/*
 Returns "true" when falcon.cid or falcon.provisioning_token are set as Helm values, so the chart stores
-them in its own Secret. With falconSecret or secretsStore they come from that source instead.
+them in its own Secret. With falconSecret they come from that Secret instead. With secretsStore, the CID
+comes from the store, so the Secret holds only a provisioning token set as a value.
 */}}
 {{- define "falcon-kac.falconCredentialsSecretEnabled" -}}
-{{- if and (not (include "falcon-kac.falconSecretEnabled" . | eq "true")) (not (include "falcon-kac.csiEnabled" . | eq "true")) -}}
-{{- if or (include "falcon-kac.falconCid" .) .Values.falcon.provisioning_token -}}
+{{- if not (include "falcon-kac.falconSecretEnabled" . | eq "true") -}}
+{{- if include "falcon-kac.csiEnabled" . | eq "true" -}}
+{{- if include "falcon-kac.falconProvisioningToken" . -}}
+true
+{{- end -}}
+{{- else if or (include "falcon-kac.falconCid" .) (include "falcon-kac.falconProvisioningToken" .) -}}
 true
 {{- end -}}
 {{- end -}}
@@ -323,9 +358,10 @@ in the release Secret, so NOTES.txt warns about each one.
 */}}
 {{- define "falcon-kac.plainTextSensitiveValues" -}}
 {{- $values := list -}}
-{{- if (.Values.falcon).cid -}}{{- $values = append $values "falcon.cid" -}}{{- end -}}
+{{- range $key, $value := .Values.falcon -}}
+{{- if and $value (include "falcon-kac.isFalconCredentialKey" $key | eq "true") -}}{{- $values = append $values (printf "falcon.%s" $key) -}}{{- end -}}
+{{- end -}}
 {{- if ((.Values.global).falcon).cid -}}{{- $values = append $values "global.falcon.cid" -}}{{- end -}}
-{{- if (.Values.falcon).provisioning_token -}}{{- $values = append $values "falcon.provisioning_token" -}}{{- end -}}
 {{- if (.Values.image).registryConfigJSON -}}{{- $values = append $values "image.registryConfigJSON" -}}{{- end -}}
 {{- if ((.Values.global).containerRegistry).configJSON -}}{{- $values = append $values "global.containerRegistry.configJSON" -}}{{- end -}}
 {{- join ", " $values -}}

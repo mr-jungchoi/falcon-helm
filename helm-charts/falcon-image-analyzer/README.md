@@ -269,15 +269,19 @@ You can provide credentials via Helm values, an existing Kubernetes secret, or a
 
 #### Example
 
-Create the namespace and secret before installing:
+Create the namespace and secret before installing. Read the values from a file rather than the command
+line, so they don't end up in your shell history or the process list:
 
 ```bash
 kubectl create namespace falcon-image-analyzer
 
-kubectl create secret generic falcon-credentials -n falcon-image-analyzer \
-  --from-literal=AGENT_CLIENT_ID=$FALCON_CLIENT_ID \
-  --from-literal=AGENT_CLIENT_SECRET=$FALCON_CLIENT_SECRET \
-  --from-literal=AGENT_CID=$FALCON_CID
+# falcon.env, one KEY=value per line:
+#   AGENT_CLIENT_ID=<api-client-id>
+#   AGENT_CLIENT_SECRET=<api-client-secret>
+#   AGENT_CID=<your-cid>
+umask 077; ${EDITOR:-vi} falcon.env
+kubectl create secret generic falcon-credentials -n falcon-image-analyzer --from-env-file=falcon.env
+rm falcon.env
 ```
 
 Reference it during installation (leave credential values empty):
@@ -588,20 +592,14 @@ privateRegistries:
 `credentials`
 to provide the comma separated registry secrets of the form `"namespace1:secretname1,namespace:secret2"`
 each secret should be of type docker-registry for each of the private registry that is used.
-for e.g.  a docker-registry secret can be created as below
+for e.g.  a docker-registry secret can be created as below, from a Docker config file that is logged in to
+each registry, so the password doesn't end up in your shell history or the process list
 ```
- kubectl create secret docker-registry regcred \
---docker-server=my-artifactory.jfrog.io \
---docker-username=read-only \
---docker-password=my-super-secret-pass \
---docker-email=johndoe@example.com  -n my-app-ns
+ kubectl create secret docker-registry regcred -n my-app-ns \
+   --from-file=.dockerconfigjson=$HOME/.docker/config.json
 
- kubectl create secret docker-registry regcred2 \
---docker-server=my2ndregistry-artifactory.jfrog.io \
---docker-username=2nd-read-only \
---docker-password=2nd-my-super-secret-pass \
---docker-email=johndoe@example.com  -n my-app-ns
-
+ kubectl create secret docker-registry regcred2 -n my-app-ns \
+   --from-file=.dockerconfigjson=/path/to/2nd-registry/config.json
 ```
 use the above secret as `"my-app-ns:regcred,my-app-ns:regcred2"`
 
@@ -622,6 +620,11 @@ proxyConfig:
   NO_PROXY: ""
 
 ```
+
+> [!WARNING]
+> The proxy settings are stored in a ConfigMap. Don't put credentials in a proxy URL, such as
+> `http://user:password@proxy:3128`: anyone who can read ConfigMaps in the namespace can read them. The
+> chart prints a warning when a proxy URL contains credentials.
 
 If a customer us using proxy settings. Please make sure to add the registry domains ```myreg.some.com``` in the ```NO_PROXY```.
 This is so that the IAR can connect to the registries without proxy and authenticate if needed using secrets provided or download the public free images.

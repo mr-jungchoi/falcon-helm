@@ -422,5 +422,8 @@ in the release Secret, so NOTES.txt warns about each one.
 {{- if (.Values.crowdstrikeConfig).dockerAPIToken -}}{{- $values = append $values "crowdstrikeConfig.dockerAPIToken" -}}{{- end -}}
 {{- if (.Values.image).registryConfigJSON -}}{{- $values = append $values "image.registryConfigJSON" -}}{{- end -}}
 {{- if ((.Values.global).containerRegistry).configJSON -}}{{- $values = append $values "global.containerRegistry.configJSON" -}}{{- end -}}
+{{- range $key := list "HTTP_PROXY" "HTTPS_PROXY" -}}
+{{- if regexMatch "://[^/@]+@" (toString (index ($.Values.proxyConfig | default dict) $key | default "")) -}}{{- $values = append $values (printf "proxyConfig.%s (credentials in the URL)" $key) -}}{{- end -}}
+{{- end -}}
 {{- join ", " $values -}}
 {{- end -}}

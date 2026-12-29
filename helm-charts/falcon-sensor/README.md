@@ -137,6 +137,12 @@ When `falcon.cid` or `falcon.provisioning_token` are set as Helm values, the cha
 values, so the steps above still apply. The chart prints a warning after `helm install` and
 `helm upgrade` when sensitive values are set in plain text.
 
+> [!IMPORTANT]
+> On GKE Autopilot, the node sensor reads its credentials only from the `falcon-node-sensor-secret`
+> Secret. Set `falconSecret.enabled=true` and `falconSecret.secretName=falcon-node-sensor-secret`, and
+> don't set `falcon.cid`, `global.falcon.cid`, `falcon.provisioning_token`, or `secretsStore`. See
+> [Falcon Secret Usage with GKE Autopilot](#falcon-secret-usage-with-gke-autopilot).
+
 ### Using Existing Kubernetes Secrets
 
 Instead of specifying sensitive values directly in Helm values, you can use an existing Kubernetes secret to supply the Falcon CID and provisioning token.
@@ -145,14 +151,18 @@ The secret must be in the same namespace as the sensor deployment and must conta
 - `FALCONCTL_OPT_CID`: Falcon Customer ID (CID) — required
 - `FALCONCTL_OPT_PROVISIONING_TOKEN`: Falcon provisioning token — optional
 
-Create the namespace and secret before installing:
+Create the namespace and secret before installing. Read the values from a file rather than the command
+line, so they don't end up in your shell history or the process list:
 
 ```bash
 kubectl create namespace falcon-system
 
-kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system \
-  --from-literal=FALCONCTL_OPT_CID=$FALCON_CID \
-  --from-literal=FALCONCTL_OPT_PROVISIONING_TOKEN=$FALCON_PROVISIONING_TOKEN
+# falcon.env, one KEY=value per line:
+#   FALCONCTL_OPT_CID=<your-cid>
+#   FALCONCTL_OPT_PROVISIONING_TOKEN=<your-token>   (optional)
+umask 077; ${EDITOR:-vi} falcon.env
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system --from-env-file=falcon.env
+rm falcon.env
 ```
 
 Then reference the secret during installation:
@@ -167,7 +177,15 @@ helm install falcon-helm crowdstrike/falcon-sensor \
 
 > [!NOTE]
 > When `falconSecret.enabled` is `true`, `falcon.cid` must not be set. These are mutually exclusive.
-> On GKE Autopilot, `falconSecret.secretName` must be `"falcon-node-sensor-secret"`.
+> On GKE Autopilot, `falconSecret` is required and `falconSecret.secretName` must be
+> `"falcon-node-sensor-secret"`.
+
+To add or change keys in an existing secret, recreate it from the file and apply it:
+
+```bash
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system --from-env-file=falcon.env \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
 
 ### Secrets Store CSI Driver Integration
 
@@ -210,6 +228,11 @@ Create the following secrets in your Azure Key Vault before enabling the integra
 | `falcon-provisioning-token` | No       | Provisioning token             |
 
 The CID secret must be named `falcon-cid` in the secrets store. The provisioning token secret name is configurable via `secretsStore.provisioningTokenSecretName`.
+
+> [!NOTE]
+> Set the provisioning token in the secrets store. If you set `falcon.provisioning_token` as a Helm value
+> instead, the chart stores it in the `<release-fullname>-falcon-credentials` Secret, which is still
+> readable from the Helm release values.
 
 #### Configuration
 
@@ -313,7 +336,7 @@ The following tables lists the more common configurable parameters of the chart 
 |:--------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------|
 | `node.enabled`                  | Enable installation on the Kubernetes node                                                                                                                                                                                                                                                            | `true`                                                                                                                     |
 | `node.backend`                  | **(Deprecated)** This field is ignored. This option may be removed in a future release.                                                                                                        | bpf                                                                                                                        |
-| `node.gke.autopilot`            | Enable if running on GKE Autopilot clusters                                                                                                                                                                                                                                                           | `false`                                                                                                                    |
+| `node.gke.autopilot`            | Enable if running on GKE Autopilot clusters. Requires `falconSecret` named `falcon-node-sensor-secret`; see [Falcon Secret Usage with GKE Autopilot](#falcon-secret-usage-with-gke-autopilot).                                                                                                        | `false`                                                                                                                    |
 | `node.image.repository`         | Falcon Sensor Node registry/image name                                                                                                                                                                                                                                                                | `falcon-node-sensor`                                                                                                       |
 | `node.image.tag`                | The version of the official image to use                                                                                                                                                                                                                                                              | `latest`   (Use node.image.digest instead for security and production)                                                     |
 | `node.image.digest`             | The sha256 digest of the official image to use                                                                                                                                                                                                                                                        | None       (Use instead of the image tag for security and production)                                                      |
@@ -405,7 +428,41 @@ For option 2, we provide an automation script to simplify the process:
 When copying images to a private registry, it's crucial to preserve the image digest. We recommend using tools like Skopeo for this purpose, as they ensure the digest of the image remains the same after the transfer.
 
 #### Falcon Secret Usage with GKE Autopilot
-When using the `falconSecret` configuration options with GKE Autopilot, `falconSecret.secretName` must be `"falcon-node-sensor-secret"`. Any other K8s secret name for the `falconSecret` option is disallowed.
+
+On GKE Autopilot, the WorkloadAllowlist only lets the node sensor DaemonSet read its credentials from a
+Secret named `falcon-node-sensor-secret`. Every sensitive value must be in that Secret, which you create
+and manage:
+
+| Key                                | Value                                 |
+|:-----------------------------------|:--------------------------------------|
+| `FALCONCTL_OPT_CID`                | Falcon Customer ID (CID) — required   |
+| `FALCONCTL_OPT_PROVISIONING_TOKEN` | Falcon provisioning token — optional  |
+
+Set `falconSecret.enabled=true` and `falconSecret.secretName=falcon-node-sensor-secret`. The chart fails
+the install or upgrade, before it changes the cluster, if GKE Autopilot is enabled and:
+
+- `falconSecret` isn't enabled, or its name isn't `falcon-node-sensor-secret`
+- `falcon.cid`, `global.falcon.cid`, or `falcon.provisioning_token` is set
+- `secretsStore` is enabled
+
+Create the Secret from a file, then install:
+
+```bash
+# falcon.env: FALCONCTL_OPT_CID=<your-cid>, and optionally FALCONCTL_OPT_PROVISIONING_TOKEN=<your-token>
+umask 077; ${EDITOR:-vi} falcon.env
+kubectl create secret generic falcon-node-sensor-secret -n falcon-system --from-env-file=falcon.env
+rm falcon.env
+
+helm upgrade --install falcon-helm crowdstrike/falcon-sensor -n falcon-system \
+  --set node.gke.autopilot=true \
+  --set falconSecret.enabled=true \
+  --set falconSecret.secretName=falcon-node-sensor-secret \
+  --set node.image.repository="<Your_Registry>/falcon-node-sensor"
+```
+
+If an existing GKE Autopilot install sets `falcon.cid` or `falcon.provisioning_token`, create the Secret
+first, then upgrade with `falconSecret` set and those values removed. With `--reuse-values`, clear them
+with `--set falcon.cid=` (and `--set falcon.provisioning_token=`).
 
 ## Installing in Kubernetes Cluster as a Sidecar
 

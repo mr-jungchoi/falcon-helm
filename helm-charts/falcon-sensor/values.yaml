@@ -13,6 +13,9 @@ node:
   # Enable for use on Google's GKE Autopilot clusters
   # deployAllowListVersion - specify the version of the workload allowlist to use for the primary daemonset
   # cleanupAllowListVersion - specify the version of the workload allowlist to use for the cleanup daemonset
+  # GKE Autopilot requires falconSecret with secretName "falcon-node-sensor-secret", holding FALCONCTL_OPT_CID
+  # and the optional FALCONCTL_OPT_PROVISIONING_TOKEN. falcon.cid, falcon.provisioning_token, and secretsStore
+  # can't be used.
   gke:
     autopilot: false
     # deployAllowListVersion: ""

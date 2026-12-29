@@ -1,7 +1,7 @@
 {{- if not .Values.node.cleanupOnly }}
+{{- include "falcon-sensor.validateGkeAutopilotCredentials" .}}
 {{- include "falcon-sensor.validateOneOfFalconCidOrFalconSecret" .}}
 {{- include "falcon-sensor.validateAitapConfig" .}}
-{{- $falconSecretKeys := list "cid" "provisioning_token" }}
 
 apiVersion: v1
 kind: ConfigMap
@@ -24,7 +24,7 @@ metadata:
 data:
 
   {{- range $key, $value := .Values.falcon }}
-  {{- if and (or $value (eq ($value | toString) "false")) (not (has $key $falconSecretKeys)) }}
+  {{- if and (or $value (eq ($value | toString) "false")) (not (include "falcon-sensor.isFalconCredentialKey" $key | eq "true")) }}
   FALCONCTL_OPT_{{ $key | upper }}: {{ $value | quote }}
   {{- end }}
   {{- end }}

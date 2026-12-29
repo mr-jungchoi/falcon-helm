@@ -216,14 +216,34 @@ Return namespace based on .Values.namespaceOverride or Release.Namespace
 {{/* ### GLOBAL HELPERS ### */}}
 
 {{/*
-Get Falcon CID from global value if it exists
+Get Falcon CID from global value if it exists. A falcon.cid key in any case, such as falcon.Cid, counts.
 */}}
 {{- define "falcon-sensor.falconCid" -}}
-{{- if and .Values.global.falcon.cid (not .Values.falcon.cid) -}}
+{{- $cid := include "falcon-sensor.falconValue" (dict "values" .Values.falcon "key" "cid") -}}
+{{- if and .Values.global.falcon.cid (not $cid) -}}
 {{- .Values.global.falcon.cid -}}
 {{- else -}}
-{{- .Values.falcon.cid | default "" -}}
+{{- $cid -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+Value of a falcon.* key, matching the key in any case. falcon.* keys are written as upper-case
+FALCONCTL_OPT_* variables, so falcon.cid and falcon.CID set the same option.
+Usage: include "falcon-sensor.falconValue" (dict "values" .Values.falcon "key" "provisioning_token")
+*/}}
+{{- define "falcon-sensor.falconValue" -}}
+{{- $key := .key -}}
+{{- range $k, $v := .values -}}
+{{- if and $v (eq (lower $k) $key) -}}{{- $v -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+falcon.provisioning_token, matching the key in any case.
+*/}}
+{{- define "falcon-sensor.falconProvisioningToken" -}}
+{{- include "falcon-sensor.falconValue" (dict "values" .Values.falcon "key" "provisioning_token") -}}
 {{- end -}}
 
 {{/*
@@ -253,14 +273,29 @@ Name of the Secret the chart creates for falcon.cid and falcon.provisioning_toke
 
 {{/*
 Returns "true" when falcon.cid or falcon.provisioning_token are set as Helm values, so the chart stores
-them in its own Secret. With falconSecret or secretsStore they come from that source instead. node.cleanupOnly
-deploys nothing that reads them.
+them in its own Secret. With falconSecret they come from that Secret instead. With secretsStore, the CID
+comes from the store, so the Secret holds only a provisioning token set as a value. node.cleanupOnly
+deploys nothing that reads them, and GKE Autopilot requires falconSecret instead.
 */}}
 {{- define "falcon-sensor.falconCredentialsSecretEnabled" -}}
-{{- if and (not .Values.node.cleanupOnly) (not (include "falcon-sensor.falconSecretEnabled" . | eq "true")) (not (include "falcon-sensor.csiEnabled" . | eq "true")) -}}
-{{- if or (include "falcon-sensor.falconCid" .) .Values.falcon.provisioning_token -}}
+{{- if and (not .Values.node.cleanupOnly) (not .Values.node.gke.autopilot) (not (include "falcon-sensor.falconSecretEnabled" . | eq "true")) -}}
+{{- if include "falcon-sensor.csiEnabled" . | eq "true" -}}
+{{- if include "falcon-sensor.falconProvisioningToken" . -}}
 true
 {{- end -}}
+{{- else if or (include "falcon-sensor.falconCid" .) (include "falcon-sensor.falconProvisioningToken" .) -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The falcon.* keys that hold credentials, compared without case. falcon.* keys are written to the ConfigMap
+in upper case, so a key such as falcon.Cid must be left out the same as falcon.cid.
+*/}}
+{{- define "falcon-sensor.isFalconCredentialKey" -}}
+{{- if has (lower .) (list "cid" "provisioning_token") -}}
+true
 {{- end -}}
 {{- end -}}
 
@@ -324,6 +359,35 @@ Validate falconSecret.secretName
 
 {{- if and $falconSecretName $gkeAutopilotEnabled (not $falconSecretNameIsAllowed) -}}
 {{- fail "falconSecret.secretName must be \"falcon-node-sensor-secret\" when GKE Autopilot is enabled" }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Validate the node sensor credentials on GKE Autopilot. The WorkloadAllowlist only allows the node sensor
+DaemonSet to read the falcon-node-sensor-secret Secret, so every sensitive value must come from it:
+falconSecret must be enabled, and falcon.cid, global.falcon.cid, falcon.provisioning_token, and
+secretsStore must not be set.
+*/}}
+{{- define "falcon-sensor.validateGkeAutopilotCredentials" -}}
+{{- if and .Values.node.enabled .Values.node.gke.autopilot (not .Values.node.cleanupOnly) -}}
+{{- $problems := list -}}
+{{- if not (and (include "falcon-sensor.falconSecretEnabled" . | eq "true") (include "falcon-sensor.falconSecretName" .)) -}}
+{{- $problems = append $problems "falconSecret.enabled=true and falconSecret.secretName=falcon-node-sensor-secret are required" -}}
+{{- end -}}
+{{- range $key, $value := .Values.falcon -}}
+{{- if and $value (include "falcon-sensor.isFalconCredentialKey" $key | eq "true") -}}
+{{- $problems = append $problems (printf "remove falcon.%s and put FALCONCTL_OPT_%s in the falcon-node-sensor-secret Secret" $key (upper $key)) -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.global.falcon.cid -}}
+{{- $problems = append $problems "remove global.falcon.cid and put FALCONCTL_OPT_CID in the falcon-node-sensor-secret Secret" -}}
+{{- end -}}
+{{- if include "falcon-sensor.csiEnabled" . | eq "true" -}}
+{{- $problems = append $problems "secretsStore isn't supported on GKE Autopilot; disable it and use falconSecret" -}}
+{{- end -}}
+{{- if $problems -}}
+{{- fail (printf "GKE Autopilot requires every sensitive value in the falcon-node-sensor-secret Secret (falconSecret):\n  - %s" (join "\n  - " $problems)) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
@@ -444,9 +508,10 @@ in the release Secret, so NOTES.txt warns about each one.
 */}}
 {{- define "falcon-sensor.plainTextSensitiveValues" -}}
 {{- $values := list -}}
-{{- if (.Values.falcon).cid -}}{{- $values = append $values "falcon.cid" -}}{{- end -}}
+{{- range $key, $value := .Values.falcon -}}
+{{- if and $value (include "falcon-sensor.isFalconCredentialKey" $key | eq "true") -}}{{- $values = append $values (printf "falcon.%s" $key) -}}{{- end -}}
+{{- end -}}
 {{- if ((.Values.global).falcon).cid -}}{{- $values = append $values "global.falcon.cid" -}}{{- end -}}
-{{- if (.Values.falcon).provisioning_token -}}{{- $values = append $values "falcon.provisioning_token" -}}{{- end -}}
 {{- if ((.Values.node).image).registryConfigJSON -}}{{- $values = append $values "node.image.registryConfigJSON" -}}{{- end -}}
 {{- if (((.Values.container).image).pullSecrets).registryConfigJSON -}}{{- $values = append $values "container.image.pullSecrets.registryConfigJSON" -}}{{- end -}}
 {{- if ((.Values.global).containerRegistry).configJSON -}}{{- $values = append $values "global.containerRegistry.configJSON" -}}{{- end -}}

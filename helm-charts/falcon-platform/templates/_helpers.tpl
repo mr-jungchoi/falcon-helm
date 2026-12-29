@@ -50,3 +50,41 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- $namespaces | uniq | join "," -}}
 {{- end }}
+
+{{/*
+Comma-separated list of sensitive values set as plain Helm values in the falcon-platform values. Helm stores
+release values unencrypted in the release Secret, so NOTES.txt warns about each one. Subchart notes aren't
+shown for an umbrella chart, so this covers every enabled component.
+*/}}
+{{- define "falcon-platform.plainTextSensitiveValues" -}}
+{{- $values := list -}}
+{{- if ((.Values.global).falcon).cid -}}{{- $values = append $values "global.falcon.cid" -}}{{- end -}}
+{{- if ((.Values.global).containerRegistry).configJSON -}}{{- $values = append $values "global.containerRegistry.configJSON" -}}{{- end -}}
+{{- range $chart := list "falcon-sensor" "falcon-kac" -}}
+{{- $component := index $.Values $chart | default dict -}}
+{{- if $component.enabled -}}
+{{- range $key, $value := $component.falcon | default dict -}}
+{{- if and $value (has (lower $key) (list "cid" "provisioning_token")) -}}{{- $values = append $values (printf "%s.falcon.%s" $chart $key) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $sensor := index .Values "falcon-sensor" | default dict -}}
+{{- if $sensor.enabled -}}
+{{- if (($sensor.node).image).registryConfigJSON -}}{{- $values = append $values "falcon-sensor.node.image.registryConfigJSON" -}}{{- end -}}
+{{- if ((($sensor.container).image).pullSecrets).registryConfigJSON -}}{{- $values = append $values "falcon-sensor.container.image.pullSecrets.registryConfigJSON" -}}{{- end -}}
+{{- if (($sensor.container).aitap).aidrCollectorApiToken -}}{{- $values = append $values "falcon-sensor.container.aitap.aidrCollectorApiToken" -}}{{- end -}}
+{{- end -}}
+{{- $kac := index .Values "falcon-kac" | default dict -}}
+{{- if and $kac.enabled ($kac.image).registryConfigJSON -}}{{- $values = append $values "falcon-kac.image.registryConfigJSON" -}}{{- end -}}
+{{- $iar := index .Values "falcon-image-analyzer" | default dict -}}
+{{- if $iar.enabled -}}
+{{- range $key := list "cid" "clientID" "clientSecret" "dockerAPIToken" -}}
+{{- if index ($iar.crowdstrikeConfig | default dict) $key -}}{{- $values = append $values (printf "falcon-image-analyzer.crowdstrikeConfig.%s" $key) -}}{{- end -}}
+{{- end -}}
+{{- if ($iar.image).registryConfigJSON -}}{{- $values = append $values "falcon-image-analyzer.image.registryConfigJSON" -}}{{- end -}}
+{{- range $key := list "HTTP_PROXY" "HTTPS_PROXY" -}}
+{{- if regexMatch "://[^/@]+@" (toString (index ($iar.proxyConfig | default dict) $key | default "")) -}}{{- $values = append $values (printf "falcon-image-analyzer.proxyConfig.%s (credentials in the URL)" $key) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join ", " $values -}}
+{{- end -}}

@@ -1,5 +1,6 @@
 {{- if and .Values.node.enabled (not .Values.node.cleanupOnly) }}
 {{- include "falcon-sensor.validateFalconSecretName" . }}
+{{- include "falcon-sensor.validateGkeAutopilotCredentials" . }}
 {{- $imagePullSecretName := include "falcon-sensor.node.imagePullSecretName" . }}
 {{- $registryConfigJson := include "falcon-sensor.node.registryConfigJson" . }}
 apiVersion: apps/v1
@@ -50,7 +51,6 @@ spec:
         {{ $key }}: {{ $value | quote }}
         {{- end }}
         checksum/configmap: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
-        checksum/falcon-credentials: {{ include (print $.Template.BasePath "/falcon-credentials-secret.yaml") . | sha256sum | quote }}
       labels:
         app: "{{ include "falcon-sensor.name" . }}"
         app.kubernetes.io/name: {{ include "falcon-sensor.name" . }}

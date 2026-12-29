@@ -79,6 +79,16 @@ When utilizing your own registry, a common error on installation is forgetting
 to add your containerized sensor to your local image registry prior to
 executing `helm install`. Please read the Helm Chart's readme for more
 deployment considerations.
+
+{{- with include "falcon-platform.plainTextSensitiveValues" . }}
+
+{{ "\033[33m" }}WARNING: Sensitive values are set as plain-text Helm values: {{ . }}
+Helm stores release values unencrypted, so anyone who can read Secrets in the release namespace
+(or run helm get values) can read them. Don't keep these values in plain-text files or pass them
+with --set. Use existing Kubernetes Secrets or the Secrets Store CSI Driver instead, and encrypt any
+values files you keep, for example with SOPS or Sealed Secrets. See "Protecting Sensitive Values"
+in the chart README.{{ "\033[0m" }}
+{{- end }}
 {{- if or (and (index .Values "falcon-sensor").enabled (index .Values "falcon-sensor").node.enabled) (index .Values "falcon-kac").enabled (index .Values "falcon-image-analyzer").enabled }}
 
 {{ "\033[33m" }}ANNOUNCEMENT: In January 2027, the Falcon sensor for Linux (DaemonSet), Kubernetes Admission

@@ -208,8 +208,6 @@ Important notes for Kubernetes and other container deployments of the Falcon sen
 
 ### 1. Set your environment variables:
 ```bash
-export FALCON_CID=<your-falcon-cid>
-export ENCODED_DOCKER_CONFIG=<your-base64-encoded-docker-config>
 export SENSOR_REGISTRY=<your-sensor-registry>
 export SENSOR_IMAGE_TAG=<your-falcon-sensor-image-tag>
 export KAC_REGISTRY=<your-kac-registry>
@@ -225,33 +223,59 @@ helm repo add crowdstrike https://crowdstrike.github.io/falcon-helm
 helm repo update
 ```
 
-### 3. Store the image analyzer credentials in a Secret
+### 3. Create the namespaces and Secrets
 
-Don't pass the Falcon API client secret with `--set`: Helm stores release values unencrypted, and
-`--set` values end up in your shell history. Create a Secret in the image analyzer namespace instead.
-Read the values from a secret manager or prompt for them, so they don't end up in your shell history:
+Don't pass the CID, the Falcon API client secret, or registry credentials with `--set`: Helm stores
+release values unencrypted, and `--set` values end up in your shell history. Store them in Secrets
+instead, created from files so the values don't end up in your shell history or the process list.
+
+Create the component namespaces:
 
 ```bash
+kubectl create namespace falcon-system
+kubectl create namespace falcon-kac
 kubectl create namespace falcon-image-analyzer
-kubectl create secret generic falcon-iar-credentials -n falcon-image-analyzer \
-  --from-literal=AGENT_CLIENT_ID="$FALCON_CLIENT_ID" \
-  --from-literal=AGENT_CLIENT_SECRET="$FALCON_CLIENT_SECRET" \
-  --from-literal=AGENT_CID="$FALCON_CID"
+```
+
+Create the Falcon credentials Secret in each component namespace. The node sensor and KAC read
+`FALCONCTL_OPT_CID`, and the image analyzer reads `AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, and
+`AGENT_CID`:
+
+```bash
+# falcon.env, one KEY=value per line:
+#   FALCONCTL_OPT_CID=<your-cid>
+#   AGENT_CLIENT_ID=<api-client-id>
+#   AGENT_CLIENT_SECRET=<api-client-secret>
+#   AGENT_CID=<your-cid>
+umask 077; ${EDITOR:-vi} falcon.env
+for ns in falcon-system falcon-kac falcon-image-analyzer; do
+  kubectl create secret generic falcon-secret -n $ns --from-env-file=falcon.env
+done
+rm falcon.env
+```
+
+If your registry requires authentication, create an image pull Secret in each component namespace
+from a Docker config file that is logged in to the registry:
+
+```bash
+for ns in falcon-system falcon-kac falcon-image-analyzer; do
+  kubectl create secret docker-registry falcon-pull-secret -n $ns \
+    --from-file=.dockerconfigjson=$HOME/.docker/config.json
+done
 ```
 
 ### 4. Deploy the Helm Chart
 
-Deploy all 3 components. The `createComponentNamespaces=true` setting creates any component namespaces
-that don't exist yet. See [Protecting Sensitive Values](#protecting-sensitive-values) to also keep the
-CID and registry credentials out of `--set`.
+Deploy all 3 components. The namespaces already exist, so don't set `createComponentNamespaces`.
+Leave out `global.containerRegistry.pullSecret` if your registry doesn't require authentication.
 
 ```bash
 helm install falcon-platform crowdstrike/falcon-platform --version 1.0.0 \
   --namespace falcon-platform \
   --create-namespace \
-  --set createComponentNamespaces=true \
-  --set global.falcon.cid=$FALCON_CID \
-  --set global.containerRegistry.configJSON=$ENCODED_DOCKER_CONFIG \
+  --set global.falconSecret.enabled=true \
+  --set global.falconSecret.secretName=falcon-secret \
+  --set global.containerRegistry.pullSecret=falcon-pull-secret \
   --set falcon-sensor.node.image.repository=$SENSOR_REGISTRY \
   --set falcon-sensor.node.image.tag=$SENSOR_IMAGE_TAG \
   --set falcon-kac.image.repository=$KAC_REGISTRY \
@@ -259,8 +283,7 @@ helm install falcon-platform crowdstrike/falcon-platform --version 1.0.0 \
   --set falcon-image-analyzer.deployment.enabled=true \
   --set falcon-image-analyzer.image.repository=$IAR_REGISTRY \
   --set falcon-image-analyzer.image.tag=$IAR_IMAGE_TAG \
-  --set falcon-image-analyzer.crowdstrikeConfig.clusterName=$CLUSTER_NAME \
-  --set falcon-image-analyzer.crowdstrikeConfig.existingSecret=falcon-iar-credentials
+  --set falcon-image-analyzer.crowdstrikeConfig.clusterName=$CLUSTER_NAME
 ```
 
 ## Verify Falcon Platform Deployment
@@ -540,8 +563,17 @@ The sensitive values are `global.falcon.cid`, `global.containerRegistry.configJS
 5. Enable [encryption at rest for Secrets](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/)
    in your cluster, and limit who can read Secrets in the component namespaces.
 
-Each component chart prints a warning after `helm install` and `helm upgrade` when sensitive values are
-set in plain text.
+The chart prints a warning after `helm install` and `helm upgrade` when sensitive values are set in
+plain text.
+
+> [!IMPORTANT]
+> On GKE Autopilot (`falcon-sensor.node.gke.autopilot=true`), the node sensor reads its credentials only
+> from a Secret named `falcon-node-sensor-secret`. Set `global.falconSecret.enabled=true` and
+> `global.falconSecret.secretName=falcon-node-sensor-secret` (or `falcon-sensor.falconSecret.*`), put
+> `FALCONCTL_OPT_CID` and the optional `FALCONCTL_OPT_PROVISIONING_TOKEN` in it, and don't set
+> `global.falcon.cid`, `falcon-sensor.falcon.cid`, `falcon-sensor.falcon.provisioning_token`, or
+> `secretsStore`. The install fails otherwise. See
+> [Falcon Secret Usage with GKE Autopilot](/helm-charts/falcon-sensor/README.md#falcon-secret-usage-with-gke-autopilot).
 
 ### Using Existing Kubernetes Secrets
 
@@ -552,32 +584,36 @@ Instead of specifying sensitive values directly in Helm values, you can use exis
 - `AGENT_CLIENT_SECRET`: Falcon OAuth client secret - Required for falcon-image-analyzer
 - `AGENT_CID`: Falcon CID - Required for falcon-image-analyzer
 
-When using `falconSecret`, create the secret in each respective namespace beforehand:
+When using `falconSecret`, create the secret in each respective namespace beforehand. Read the values
+from files rather than the command line, so they don't end up in your shell history or the process list:
 
 ```bash
-# Set additional environment variables
 export FALCON_SECRET_NAME=<your-falcon-secret-name>
-export FALCON_PROVISIONING_TOKEN=<your-falcon-provisioning-token>
 
 # First create each component namespace
 kubectl create namespace falcon-system
 kubectl create namespace falcon-kac
 kubectl create namespace falcon-image-analyzer
 
-# Create secret with required values for falcon-sensor
-kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system \
-  --from-literal=FALCONCTL_OPT_CID=$FALCON_CID \
-  --from-literal=FALCONCTL_OPT_PROVISIONING_TOKEN=$FALCON_PROVISIONING_TOKEN
+# sensor.env, one KEY=value per line, for falcon-sensor and falcon-kac:
+#   FALCONCTL_OPT_CID=<your-cid>
+#   FALCONCTL_OPT_PROVISIONING_TOKEN=<your-token>   (optional)
+# iar.env, for falcon-image-analyzer:
+#   AGENT_CLIENT_ID=<api-client-id>
+#   AGENT_CLIENT_SECRET=<api-client-secret>
+#   AGENT_CID=<your-cid>
+umask 077; ${EDITOR:-vi} sensor.env iar.env
 
-# Create secret with required values for falcon-kac
-kubectl create secret generic $FALCON_SECRET_NAME -n falcon-kac \
-  --from-literal=FALCONCTL_OPT_CID=$FALCON_CID
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system --from-env-file=sensor.env
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-kac --from-env-file=sensor.env
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-image-analyzer --from-env-file=iar.env
+rm sensor.env iar.env
 
-# Create secret with required values for falcon-image-analyzer
-kubectl create secret generic $FALCON_SECRET_NAME -n falcon-image-analyzer \
-  --from-literal=AGENT_CLIENT_ID=$FALCON_CLIENT_ID \
-  --from-literal=AGENT_CLIENT_SECRET=$FALCON_CLIENT_SECRET \
-  --from-literal=AGENT_CID=$FALCON_CID
+# If your registry requires authentication, create an image pull Secret in each namespace
+for ns in falcon-system falcon-kac falcon-image-analyzer; do
+  kubectl create secret docker-registry falcon-pull-secret -n $ns \
+    --from-file=.dockerconfigjson=$HOME/.docker/config.json
+done
 ```
 
 Once you have created your Kubernetes secrets, you can install the falcon-platform Helm chart with the following global options:
@@ -587,7 +623,7 @@ helm install falcon-platform crowdstrike/falcon-platform --version 1.0.0 -n falc
   --create-namespace \
   --set global.falconSecret.enabled=true \
   --set global.falconSecret.secretName=$FALCON_SECRET_NAME \
-  --set global.containerRegistry.configJSON=$ENCODED_DOCKER_CONFIG \
+  --set global.containerRegistry.pullSecret=falcon-pull-secret \
   --set falcon-sensor.node.image.repository=$SENSOR_REGISTRY \
   --set falcon-sensor.node.image.tag=$SENSOR_IMAGE_TAG \
   --set falcon-kac.image.repository=$KAC_REGISTRY \

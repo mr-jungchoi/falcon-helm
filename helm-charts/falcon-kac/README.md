@@ -132,7 +132,8 @@ CID checksum, and then click **Copy your Customer ID checksum to the clipboard**
 
 > [!WARNING]
 > The examples below pass the CID with `--set` for brevity. In production, store it in a Kubernetes
-> Secret and use `falconSecret`. See [Protecting Sensitive Values](#protecting-sensitive-values).
+> Secret and use `falconSecret`, and use an existing image pull Secret instead of
+> `image.registryConfigJSON`. See [Protecting Sensitive Values](#protecting-sensitive-values).
 
 - Install the Falcon KAC Helm chart to a new namespace:
   ```
@@ -150,22 +151,20 @@ CID checksum, and then click **Copy your Customer ID checksum to the clipboard**
 - Optional: Install the Falcon KAC Helm from a private registry that requires authentication:If your registry requires
   authentication, you must create a Kubernetes secret that can fetch the image from the registry.
     - Log into your Docker registry.
-    - Fetch the base64 encoded pull secret:
+    - Create an image pull Secret from your Docker config file:
       ```
-       cat ~/.docker/config.json | base64 -w 0
-      ```
-    - Save the base64 string as a variable for the pull secret:
-      ```
-       export IMAGE_PULL_TOKEN=<base64_encoded_string>
+       kubectl create namespace falcon-kac
+       kubectl create secret docker-registry falcon-kac-pull-secret -n falcon-kac \
+         --from-file=.dockerconfigjson=$HOME/.docker/config.json
       ```
 
   ```
    helm install falcon-kac crowdstrike/falcon-kac \
-      -n falcon-kac --create-namespace \
+      -n falcon-kac \
       --set falcon.cid=$FALCON_CID \
       --set image.repository=$KAC_IMAGE_REPO \
       --set image.tag=$KAC_IMAGE_TAG \
-      --set image.registryConfigJSON=$IMAGE_PULL_TOKEN
+      --set image.pullSecrets=falcon-kac-pull-secret
     ```
 
 ## OpenShift Compatibility
@@ -323,13 +322,18 @@ The secret must be in the same namespace as the KAC deployment and must contain 
 - `FALCONCTL_OPT_CID`: Falcon Customer ID (CID) — required
 - `FALCONCTL_OPT_PROVISIONING_TOKEN`: Falcon provisioning token — optional
 
-Create the namespace and secret before installing:
+Create the namespace and secret before installing. Read the values from a file rather than the command
+line, so they don't end up in your shell history or the process list:
 
 ```bash
 kubectl create namespace falcon-kac
 
-kubectl create secret generic $FALCON_SECRET_NAME -n falcon-kac \
-  --from-literal=FALCONCTL_OPT_CID=$FALCON_CID
+# falcon.env, one KEY=value per line:
+#   FALCONCTL_OPT_CID=<your-cid>
+#   FALCONCTL_OPT_PROVISIONING_TOKEN=<your-token>   (optional)
+umask 077; ${EDITOR:-vi} falcon.env
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-kac --from-env-file=falcon.env
+rm falcon.env
 ```
 
 Then reference the secret during installation:
