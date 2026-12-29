@@ -245,6 +245,26 @@ Get Falcon secret name from global value if it exists
 {{- end -}}
 
 {{/*
+Name of the Secret the chart creates for falcon.cid and falcon.provisioning_token.
+*/}}
+{{- define "falcon-sensor.falconCredentialsSecretName" -}}
+{{- printf "%s-falcon-credentials" (include "falcon-sensor.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+Returns "true" when falcon.cid or falcon.provisioning_token are set as Helm values, so the chart stores
+them in its own Secret. With falconSecret or secretsStore they come from that source instead. node.cleanupOnly
+deploys nothing that reads them.
+*/}}
+{{- define "falcon-sensor.falconCredentialsSecretEnabled" -}}
+{{- if and (not .Values.node.cleanupOnly) (not (include "falcon-sensor.falconSecretEnabled" . | eq "true")) (not (include "falcon-sensor.csiEnabled" . | eq "true")) -}}
+{{- if or (include "falcon-sensor.falconCid" .) .Values.falcon.provisioning_token -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Get the name of the Kubernetes secret that will be created by the CSI driver.
 This is separate from falconSecret.secretName to allow independent configuration.
 */}}

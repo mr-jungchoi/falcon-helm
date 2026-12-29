@@ -90,6 +90,7 @@ spec:
       annotations:
         sensor.falcon-system.crowdstrike.com/injection: disabled
         checksum/configmap: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+        checksum/falcon-credentials: {{ include (print $.Template.BasePath "/falcon-credentials-secret.yaml") . | sha256sum | quote }}
         {{- if and (include "falcon-kac.openshiftEnabled" . | eq "true") .Values.hostNetwork }}
         openshift.io/scc: {{ include "falcon-kac.sccName" . }}
         {{- end }}
@@ -165,6 +166,10 @@ spec:
         envFrom:
         - configMapRef:
             name: {{ include "falcon-kac.fullname" . }}-config
+        {{- if (include "falcon-kac.falconCredentialsSecretEnabled" $ | eq "true") }}
+        - secretRef:
+            name: {{ include "falcon-kac.falconCredentialsSecretName" $ }}
+        {{- end }}
         {{- if and $falconSecretEnabled (not (include "falcon-kac.csiEnabled" . | eq "true")) }}
         - secretRef:
             name: {{ $falconSecretName }}
@@ -262,6 +267,10 @@ spec:
         envFrom:
         - configMapRef:
             name: {{ include "falcon-kac.fullname" . }}-config
+        {{- if (include "falcon-kac.falconCredentialsSecretEnabled" $ | eq "true") }}
+        - secretRef:
+            name: {{ include "falcon-kac.falconCredentialsSecretName" $ }}
+        {{- end }}
         {{- if and $falconSecretEnabled (not (include "falcon-kac.csiEnabled" . | eq "true")) }}
         - secretRef:
             name: {{ $falconSecretName }}
@@ -331,6 +340,10 @@ spec:
         envFrom:
         - configMapRef:
             name: {{ include "falcon-kac.fullname" . }}-config
+        {{- if (include "falcon-kac.falconCredentialsSecretEnabled" $ | eq "true") }}
+        - secretRef:
+            name: {{ include "falcon-kac.falconCredentialsSecretName" $ }}
+        {{- end }}
         {{- if and $falconSecretEnabled (not (include "falcon-kac.csiEnabled" . | eq "true")) }}
         - secretRef:
             name: {{ $falconSecretName }}

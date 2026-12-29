@@ -50,6 +50,7 @@ spec:
         {{ $key }}: {{ $value | quote }}
         {{- end }}
         checksum/configmap: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+        checksum/falcon-credentials: {{ include (print $.Template.BasePath "/falcon-credentials-secret.yaml") . | sha256sum | quote }}
       labels:
         app: "{{ include "falcon-sensor.name" . }}"
         app.kubernetes.io/name: {{ include "falcon-sensor.name" . }}
@@ -203,6 +204,10 @@ spec:
         envFrom:
         - configMapRef:
             name: {{ include "falcon-sensor.configMapName" . }}
+        {{- if (include "falcon-sensor.falconCredentialsSecretEnabled" $ | eq "true") }}
+        - secretRef:
+            name: {{ include "falcon-sensor.falconCredentialsSecretName" $ }}
+        {{- end }}
         {{- if and (include "falcon-sensor.falconSecretEnabled" . | eq "true") (not (include "falcon-sensor.csiEnabled" . | eq "true")) }}
         - secretRef:
             name: {{ include "falcon-sensor.falconSecretName" . }}
