@@ -474,19 +474,26 @@ falcon-clusterguard:
 ## After migration
 
 1. **Review the full diff** before applying to a production cluster.
-2. **Confirm image analyzer credentials** — if `falcon-clusterguard.falconSecret` or `secretsStore`
+2. **Protect the migrated file** — it contains the same sensitive values as the input, such as the CID
+   and the Falcon API client secret. Don't commit or share it in plain text: encrypt it, for example
+   with [SOPS](https://github.com/getsops/sops), or move those values to `falconSecret` or `secretsStore`.
+   See [Protecting Sensitive Values](../../helm-charts/falcon-platform/README.md#protecting-sensitive-values).
+3. **Confirm image analyzer credentials** — if `falcon-clusterguard.falconSecret` or `secretsStore`
    is enabled, the image analyzer reads its client ID and secret from there, so
    `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret` must be removed.
-3. **Review the warnings** — each one names a key that was dropped or needs manual review.
-4. **Apply the InstallGuardOwner CRD before you upgrade** — `helm upgrade` doesn't install CRDs, so the upgrade
+4. **Review the warnings** — each one names a key that was dropped or needs manual review.
+5. **Apply the InstallGuardOwner CRD before you upgrade** — `helm upgrade` doesn't install CRDs, so the upgrade
    fails without it. The script prints the command as a next step.
-5. **Plan for permanent removal** — `helm uninstall` does not remove `/opt/CrowdStrike` from the nodes. The script
+6. **Plan for permanent removal** — `helm uninstall` does not remove `/opt/CrowdStrike` from the nodes. The script
    drops `falcon-sensor.node.hooks` and `falcon-sensor.node.cleanupOnly`, and never sets `cleanupOnly` in the
    migrated values. To remove FCG from the cluster permanently, uninstall FCG, then install a separate release with
    `falcon-clusterguard.cleanupOnly=true`, and delete the CRD. The script prints these commands as the last next
    step. See [Uninstall Helm Chart](../../helm-charts/falcon-clusterguard/README.md#uninstall-helm-chart).
 
 ## Example
+
+The example uses plain values to show the migration. Keep sensitive values encrypted or in a
+Secret, as described in step 2 above.
 
 Input (`my-values.yaml`):
 ```yaml

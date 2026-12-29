@@ -39,6 +39,15 @@ Falcon CID: existing secret ({{ include "falcon-clusterguard.falconSecretName" .
 {{- else }}
 Falcon CID: chart-managed secret ({{ include "falcon-clusterguard.falconCredentialsSecretName" . }}), from Helm values
 {{- end }}
+{{- with include "falcon-clusterguard.plainTextSensitiveValues" . }}
+
+{{ "\033[33m" }}WARNING: Sensitive values are set as plain-text Helm values: {{ . }}
+Helm stores release values unencrypted, so anyone who can read Secrets in the release namespace
+(or run helm get values) can read them. Don't keep these values in plain-text files or pass them
+with --set. Use falconSecret (an existing Kubernetes Secret) or secretsStore (Secrets Store CSI
+Driver) instead, and encrypt any values files you keep, for example with SOPS or Sealed Secrets.
+See "Protecting Sensitive Values" in the chart README.{{ "\033[0m" }}
+{{- end }}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 

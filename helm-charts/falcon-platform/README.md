@@ -25,6 +25,7 @@ Helm release. It deploys Falcon Cluster Guard (FCG), and optionally the Falcon C
   - [Global Values](#global-values)
   - [Falcon Cluster Guard Values](#falcon-cluster-guard-values)
   - [Falcon Container Sensor Values](#falcon-container-sensor-values)
+  - [Protecting Sensitive Values](#protecting-sensitive-values)
   - [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)
   - [Secrets Store CSI Driver Integration](#secrets-store-csi-driver-integration)
 - [Upgrade](#upgrade)
@@ -76,8 +77,6 @@ full list, including image analyzer API credentials.
 1. Set your environment variables:
 
    ```bash
-   export FALCON_CID=<your-falcon-cid>
-   export ENCODED_DOCKER_CONFIG=<your-base64-encoded-docker-config>
    export FCG_IMAGE_REPO=<your-fcg-image-repository>
    export FCG_IMAGE_TAG=<your-fcg-image-tag>
    ```
@@ -89,16 +88,29 @@ full list, including image analyzer API credentials.
    helm repo update
    ```
 
-3. Install the chart. This deploys the FCG node sensor and clusterguard controller into
-   `falcon-system`, and creates that namespace:
+3. Store the Falcon CID and registry credentials in Secrets in the FCG namespace, `falcon-system`.
+   Read the values from a secret manager or prompt for them, so they don't end up in your shell
+   history. See [Protecting Sensitive Values](#protecting-sensitive-values).
+
+   ```bash
+   kubectl create namespace falcon-system
+   kubectl create secret generic falcon-secret -n falcon-system \
+     --from-literal=FALCONCTL_OPT_CID="$FALCON_CID"
+   kubectl create secret docker-registry crowdstrike-pull-secret -n falcon-system \
+     --docker-server=registry.crowdstrike.com \
+     --docker-username="$FALCON_REGISTRY_USERNAME" --docker-password="$FALCON_REGISTRY_PASSWORD"
+   ```
+
+4. Install the chart. This deploys the FCG node sensor and clusterguard controller into
+   `falcon-system`:
 
    ```bash
    helm install falcon-platform crowdstrike/falcon-platform \
      --namespace falcon-platform \
      --create-namespace \
-     --set createComponentNamespaces=true \
-     --set global.falcon.cid=$FALCON_CID \
-     --set global.containerRegistry.configJSON=$ENCODED_DOCKER_CONFIG \
+     --set global.falconSecret.enabled=true \
+     --set global.falconSecret.secretName=falcon-secret \
+     --set global.containerRegistry.pullSecret=crowdstrike-pull-secret \
      --set falcon-clusterguard.image.repository=$FCG_IMAGE_REPO \
      --set falcon-clusterguard.image.tag=$FCG_IMAGE_TAG
    ```
@@ -194,10 +206,11 @@ falcon-clusterguard:
       enabled: true
   imageAnalyzer:
     enabled: true
-    crowdstrikeConfig:
-      clientID: "<falcon-api-client-id>"
-      clientSecret: "<falcon-api-client-secret>"
 ```
+
+The image analyzer reads its Falcon API client credentials from the `falconSecret` Secret
+(`AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, and `AGENT_CID`). See
+[Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
 
 ### Falcon Container Sensor Values
 
@@ -213,6 +226,34 @@ every value. Node mode (`falcon-sensor.node.enabled`) isn't supported in `falcon
 | `falcon-sensor.container.image.tag`                    | Falcon Container sensor image tag, or set `image.digest`            |
 | `falcon-sensor.container.image.pullSecrets.enable`     | Set to `true` if the registry requires authentication               |
 | `falcon-sensor.container.image.pullSecrets.namespaces` | Comma-separated namespaces that get the pull secret                 |
+
+### Protecting Sensitive Values
+
+> [!WARNING]
+> Don't store sensitive values in plain text. Helm stores release values unencrypted in the release
+> Secret, so anyone who can read Secrets in the release namespace, or run `helm get values`, can read
+> them. Values passed with `--set` also end up in your shell history and process list.
+
+These values are sensitive:
+
+| Value                                                                                                  | Use instead                                                                 |
+|:-------------------------------------------------------------------------------------------------------|:----------------------------------------------------------------------------|
+| `global.falcon.cid`, `falcon-clusterguard.falcon.cid`, `falcon-clusterguard.falcon.provisioning_token` | `global.falconSecret` or `global.secretsStore`                              |
+| `falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID` and `clientSecret`                      | `global.falconSecret` or `global.secretsStore`                              |
+| `global.containerRegistry.configJSON`, `falcon-clusterguard.image.registryConfigJSON`                  | `global.containerRegistry.pullSecret`, an existing `docker-registry` Secret |
+
+To keep them safe:
+
+1. Store them in a Kubernetes Secret (see [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)),
+   or in an external secret store (see [Secrets Store CSI Driver Integration](#secrets-store-csi-driver-integration)).
+2. Encrypt any values file that contains them before you commit or share it, for example with
+   [SOPS](https://github.com/getsops/sops) or [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets).
+3. Don't pass them with `--set`. Use `-f` with an encrypted values file instead.
+4. Enable [encryption at rest for Secrets](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/)
+   in your cluster, and limit who can read Secrets in the release and FCG namespaces.
+
+The chart prints a warning after `helm install` and `helm upgrade` when any of these values are set in
+plain text.
 
 ### Using Existing Kubernetes Secrets
 
@@ -254,7 +295,7 @@ helm install falcon-platform crowdstrike/falcon-platform -n falcon-platform \
   --create-namespace \
   --set global.falconSecret.enabled=true \
   --set global.falconSecret.secretName=$FALCON_SECRET_NAME \
-  --set global.containerRegistry.configJSON=$ENCODED_DOCKER_CONFIG \
+  --set global.containerRegistry.pullSecret=crowdstrike-pull-secret \
   --set falcon-clusterguard.image.repository=$FCG_IMAGE_REPO \
   --set falcon-clusterguard.image.tag=$FCG_IMAGE_TAG
 ```
@@ -515,6 +556,11 @@ dropped or its value changed, are listed in a warning. Review the warnings, part
 
 ### Step 3 — Confirm the image analyzer settings
 
+> [!WARNING]
+> The migrated values file contains the same sensitive values as your old one, such as the CID and
+> the Falcon API client secret. Encrypt it, or move those values to `falconSecret` or `secretsStore`
+> before you commit or share it. See [Protecting Sensitive Values](#protecting-sensitive-values).
+
 The image analyzer now runs inside FCG, in the FCG namespace and from the FCG image. The migration
 script moves `falcon-image-analyzer.*` values to `falcon-clusterguard.imageAnalyzer.*`:
 
@@ -585,6 +631,9 @@ kubectl delete ns falcon-kac falcon-image-analyzer
 ```
 
 ### Example: before and after values
+
+The example uses plain values to show the migration. In practice, keep sensitive values in a Secret,
+as described in [Protecting Sensitive Values](#protecting-sensitive-values).
 
 **Before:**
 ```yaml
@@ -699,10 +748,7 @@ falcon-clusterguard:
     repository: registry.crowdstrike.com/falcon-clusterguard/release/falcon-clusterguard
     tag: "<fcg-tag>"
   imageAnalyzer:
-    enabled: true
-    crowdstrikeConfig:
-      clientID: "<falcon-api-client-id>"
-      clientSecret: "<falcon-api-client-secret>"
+    enabled: true     # credentials come from global.falconSecret
 ```
 
 Set `falcon-clusterguard.nodeSensor.enabled: false` only if you don't want the FCG node sensor.

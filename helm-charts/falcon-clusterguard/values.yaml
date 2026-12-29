@@ -23,6 +23,7 @@ image:
   # pullSecret: name of an existing docker-registry Secret
   pullSecret:
   # registryConfigJSON: base64 of docker config.json; the chart creates the Secret for you.
+  # Sensitive: it contains registry credentials. Prefer an existing pullSecret.
   # $ cat ~/.docker/config.json | base64 -w 0
   registryConfigJSON:
 
@@ -41,6 +42,8 @@ image:
 # =============================================================================
 # falcon.cid is required unless falconSecret.enabled is true and FALCONCTL_OPT_CID is
 # defined in an existing secret referenced by falconSecret.secretName.
+# WARNING: Helm stores values unencrypted. Don't store sensitive values in plain text; use falconSecret or
+# secretsStore, and encrypt any values file that contains them. See "Protecting Sensitive Values" in the README.
 # Unique trace, feature, and tags can be applied to nodeSensor and clusterguardController.
 # Override them with nodeSensor.falcon or clusterguardController.falcon.
 falcon:
@@ -432,6 +435,7 @@ imageAnalyzer:
 
   crowdstrikeConfig:
     enableKlogs: "false"
+    # Falcon API client credentials. Sensitive: prefer falconSecret or secretsStore over plain values.
     clientID: ""
     clientSecret: ""
     agentRegion: "autodiscovery"

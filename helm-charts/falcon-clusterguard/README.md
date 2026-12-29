@@ -24,6 +24,7 @@ built around a single container image.
 - [Cluster Name](#cluster-name)
 - [Falcon Configuration Options](#falcon-configuration-options)
   - [Per-Component Falcon Options](#per-component-falcon-options)
+  - [Protecting Sensitive Values](#protecting-sensitive-values)
   - [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)
   - [Secrets Store CSI Driver Integration](#secrets-store-csi-driver-integration)
 - [Cloud Provider Configuration](#cloud-provider-configuration)
@@ -204,12 +205,26 @@ helm repo update
 
 ### Minimal install (node sensor + clusterguard controller)
 
+Store the Falcon CID in a Kubernetes Secret, then install with `falconSecret`. See
+[Protecting Sensitive Values](#protecting-sensitive-values).
+
 ```bash
+kubectl create namespace falcon-system
+kubectl create secret generic falcon-secret -n falcon-system \
+  --from-literal=FALCONCTL_OPT_CID="$FALCON_CID"
+kubectl create secret docker-registry crowdstrike-pull-secret -n falcon-system \
+  --docker-server=registry.crowdstrike.com \
+  --docker-username="$FALCON_REGISTRY_USERNAME" --docker-password="$FALCON_REGISTRY_PASSWORD"
+
 helm upgrade --install falcon-clusterguard crowdstrike/falcon-clusterguard \
-  -n falcon-system --create-namespace \
-  --set falcon.cid="<CrowdStrike_CID>" \
-  --set image.registryConfigJSON="<YOUR_BASE64_ENCODED_DOCKER_CONFIG_JSON>"
+  -n falcon-system \
+  --set falconSecret.enabled=true \
+  --set falconSecret.secretName=falcon-secret \
+  --set image.pullSecret=crowdstrike-pull-secret
 ```
+
+Read the variables from a secret manager or prompt for them, so the values don't end up in your shell
+history.
 
 ### Full install (node sensor + clusterguard controller + admission control)
 
@@ -222,8 +237,12 @@ image:
   digest: sha256:ffdc91f66ef8570bd7612cf19145563a787f552656f5eec43cd80ef9caca0398
   pullSecret: crowdstrike-pull-secret
 
+# The CID comes from the falcon-secret Secret created above.
+falconSecret:
+  enabled: true
+  secretName: falcon-secret
+
 falcon:
-  cid: "<CrowdStrike_CID>"
   trace: info
   billing: default
 
@@ -350,6 +369,36 @@ nodeSensor:
   falcon:
     trace: debug
 ```
+
+### Protecting Sensitive Values
+
+> [!WARNING]
+> Don't store sensitive values in plain text. Helm stores release values unencrypted in the release
+> Secret, so anyone who can read Secrets in the release namespace, or run `helm get values`, can read
+> them. Values passed with `--set` also end up in your shell history and process list.
+
+These values are sensitive:
+
+| Value                                                                                      | Use instead                                                          |
+|:-------------------------------------------------------------------------------------------|:---------------------------------------------------------------------|
+| `falcon.cid`, `falcon.provisioning_token`                                                  | `falconSecret` or `secretsStore`                                     |
+| `imageAnalyzer.crowdstrikeConfig.clientID`, `imageAnalyzer.crowdstrikeConfig.clientSecret` | `falconSecret` or `secretsStore`                                     |
+| `image.registryConfigJSON`                                                                 | `image.pullSecret`, the name of an existing `docker-registry` Secret |
+
+To keep them safe:
+
+1. Store them in a Kubernetes Secret (see [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)),
+   or in an external secret store (see [Secrets Store CSI Driver Integration](#secrets-store-csi-driver-integration)).
+2. Encrypt any values file that contains them before you commit or share it, for example with
+   [SOPS](https://github.com/getsops/sops) or [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets).
+3. Don't pass them with `--set`. Use `-f` with an encrypted values file instead.
+4. Enable [encryption at rest for Secrets](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/)
+   in your cluster, and limit who can read Secrets in the FCG namespace.
+
+When `falcon.cid` or `falcon.provisioning_token` are set as Helm values, the chart stores them in a
+`<release-fullname>-falcon-credentials` Secret, not a ConfigMap. They're still in the Helm release
+values, so the steps above still apply. The chart prints a warning after `helm install` and
+`helm upgrade` when any of these values are set in plain text.
 
 ### Using Existing Kubernetes Secrets
 
@@ -1055,10 +1104,22 @@ namespace also covers IAR in both modes (see [Pod Security Standards](#pod-secur
 
 ### Enabling Image Analyzer
 
+Add the Falcon API client credentials to the same Secret as the CID, then enable the image analyzer.
+See [Protecting Sensitive Values](#protecting-sensitive-values).
+
+```bash
+kubectl create secret generic falcon-secret -n falcon-system \
+  --from-literal=FALCONCTL_OPT_CID="$FALCON_CID" \
+  --from-literal=AGENT_CID="$FALCON_CID" \
+  --from-literal=AGENT_CLIENT_ID="$FALCON_CLIENT_ID" \
+  --from-literal=AGENT_CLIENT_SECRET="$FALCON_CLIENT_SECRET"
+```
+
 ```yaml
 # falcon-clusterguard-values.yaml
-falcon:
-  cid: "<CrowdStrike_CID>"
+falconSecret:
+  enabled: true
+  secretName: falcon-secret
 
 image:
   repository: registry.crowdstrike.com/falcon-clusterguard/release/falcon-clusterguard
@@ -1067,8 +1128,6 @@ image:
 imageAnalyzer:
   enabled: true
   crowdstrikeConfig:
-    clientID: "<FALCON_API_CLIENT_ID>"
-    clientSecret: "<FALCON_API_CLIENT_SECRET>"
     agentRegion: us-1
 ```
 
@@ -1089,8 +1148,6 @@ imageAnalyzer:
   enabled: true
   mode: daemonset
   crowdstrikeConfig:
-    clientID: "<FALCON_API_CLIENT_ID>"
-    clientSecret: "<FALCON_API_CLIENT_SECRET>"
     agentRuntime: containerd        # docker, containerd, crio, or podman
     # agentRuntimeSocket: unix:///run/k3s/containerd/containerd.sock   # only for non-standard paths
 ```
@@ -1115,9 +1172,13 @@ credentials in a secret.
 
 | Source                     | Client ID / client secret                                                                                | CID                                   |
 |:---------------------------|:---------------------------------------------------------------------------------------------------------|:--------------------------------------|
-| Helm values                | `imageAnalyzer.crowdstrikeConfig.clientID` / `clientSecret`                                              | `falcon.cid` (or `global.falcon.cid`) |
 | Existing Kubernetes secret | `AGENT_CLIENT_ID` / `AGENT_CLIENT_SECRET` keys in the `falconSecret` secret (or `global.falconSecret`)   | `AGENT_CID` key in the same secret    |
 | Secrets Store CSI Driver   | `falcon-client-id` / `falcon-client-secret` in the store (chart-level `secretsStore.*` block, see below) | `falcon-cid` in the store             |
+| Helm values                | `imageAnalyzer.crowdstrikeConfig.clientID` / `clientSecret`                                              | `falcon.cid` (or `global.falcon.cid`) |
+
+> [!WARNING]
+> Use an existing Kubernetes secret or the Secrets Store CSI Driver. Helm values store the API client
+> secret unencrypted in the Helm release. See [Protecting Sensitive Values](#protecting-sensitive-values).
 
 With Helm values, the chart creates a `falcon-clusterguard-iar` Secret containing all three keys.
 The existing-secret option uses the same `falconSecret` as the node sensor and clusterguard
@@ -1355,12 +1416,15 @@ kubectl label namespace falcon-system \
 
 ```bash
 helm upgrade --install falcon-clusterguard crowdstrike/falcon-clusterguard \
-  -n falcon-system --create-namespace \
-  --set falcon.cid="<CrowdStrike_CID>" \
+  -n falcon-system \
+  --set falconSecret.enabled=true \
+  --set falconSecret.secretName=falcon-secret \
   --set image.repository="<Your_Registry>/falcon-clusterguard" \
   --set image.tag="<FCG_VERSION>" \
   --set openshift.enabled=true
 ```
+
+Create the `falcon-secret` Secret first, as shown in [Minimal install](#minimal-install-node-sensor--clusterguard-controller).
 
 ## Uninstall Helm Chart
 

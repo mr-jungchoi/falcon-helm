@@ -118,6 +118,16 @@ Monitor components:
   {{- end }}
 {{- end }}
 
+{{- with include "falcon-platform.plainTextSensitiveValues" . }}
+
+{{ "\033[33m" }}WARNING: Sensitive values are set as plain-text Helm values: {{ . }}
+Helm stores release values unencrypted, so anyone who can read Secrets in the release namespace
+(or run helm get values) can read them. Don't keep these values in plain-text files or pass them
+with --set. Use global.falconSecret (an existing Kubernetes Secret) or global.secretsStore
+(Secrets Store CSI Driver) instead, and encrypt any values files you keep, for example with SOPS
+or Sealed Secrets. See "Protecting Sensitive Values" in the falcon-platform README.{{ "\033[0m" }}
+{{- end }}
+
 ## Troubleshooting
 
 When utilizing your own registry, a common error on installation is forgetting

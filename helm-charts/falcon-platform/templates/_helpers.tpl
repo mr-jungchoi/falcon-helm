@@ -112,3 +112,23 @@ after validateNoLTSComponents, so node mode gets the LTS error.
 {{- fail "falcon-sensor.enabled=true deploys no sensor: set falcon-sensor.container.enabled=true to deploy the Falcon Container sensor, or set falcon-sensor.enabled=false." -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+Comma-separated list of sensitive values set as plain Helm values. Helm stores release values unencrypted
+in the release Secret, so NOTES.txt warns about each one.
+*/}}
+{{- define "falcon-platform.plainTextSensitiveValues" -}}
+{{- $fcg := index .Values "falcon-clusterguard" | default dict -}}
+{{- $sensor := index .Values "falcon-sensor" | default dict -}}
+{{- $values := list -}}
+{{- if ((.Values.global).falcon).cid -}}{{- $values = append $values "global.falcon.cid" -}}{{- end -}}
+{{- if ((.Values.global).containerRegistry).configJSON -}}{{- $values = append $values "global.containerRegistry.configJSON" -}}{{- end -}}
+{{- if ($fcg.falcon).cid -}}{{- $values = append $values "falcon-clusterguard.falcon.cid" -}}{{- end -}}
+{{- if ($fcg.falcon).provisioning_token -}}{{- $values = append $values "falcon-clusterguard.falcon.provisioning_token" -}}{{- end -}}
+{{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientID -}}{{- $values = append $values "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID" -}}{{- end -}}
+{{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientSecret -}}{{- $values = append $values "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientSecret" -}}{{- end -}}
+{{- if ($fcg.image).registryConfigJSON -}}{{- $values = append $values "falcon-clusterguard.image.registryConfigJSON" -}}{{- end -}}
+{{- if ($sensor.falcon).cid -}}{{- $values = append $values "falcon-sensor.falcon.cid" -}}{{- end -}}
+{{- if ($sensor.falcon).provisioning_token -}}{{- $values = append $values "falcon-sensor.falcon.provisioning_token" -}}{{- end -}}
+{{- join ", " $values -}}
+{{- end }}
