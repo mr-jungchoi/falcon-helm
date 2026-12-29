@@ -14,6 +14,15 @@ following command:
 
   kubectl -n {{ include "falcon-kac.namespace" . }} get pods
 
+{{- with include "falcon-kac.plainTextSensitiveValues" . }}
+
+{{ "\033[33m" }}WARNING: Sensitive values are set as plain-text Helm values: {{ . }}
+Helm stores release values unencrypted, so anyone who can read Secrets in the release namespace
+(or run helm get values) can read them. Don't keep these values in plain-text files or pass them
+with --set. Use an existing Kubernetes Secret or the Secrets Store CSI Driver instead, and encrypt any
+values files you keep, for example with SOPS or Sealed Secrets. See the chart README.{{ "\033[0m" }}
+{{- end }}
+
 {{ "\033[33m" }}ANNOUNCEMENT: In January 2027, the Falcon sensor for Linux (DaemonSet), Kubernetes Admission
 Controller (KAC), and Image Assessment at Runtime (IAR) will be consolidated into Falcon Cluster Guard.
 Read the Falcon Cluster Guard Announcement to prepare your environment:

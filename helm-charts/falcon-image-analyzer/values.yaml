@@ -251,6 +251,8 @@ crowdstrikeConfig:
 
   # CrowdStrike API credentials - clientID and clientSecret must be provided as a pair
   # Either provide both here (chart creates secret) or leave both empty (use existingSecret)
+  # WARNING: Helm stores values unencrypted. Prefer existingSecret or secretsStore over plain values, and
+  # encrypt any values file that contains them.
   clientID: ""
   clientSecret: ""
   cid:

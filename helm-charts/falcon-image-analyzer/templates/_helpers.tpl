@@ -408,3 +408,19 @@ Call this at the top of your main templates to validate all credential inputs.
 {{- fail (printf "Credential validation failed:\n  - %s" (join "\n  - " $errors)) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Comma-separated list of sensitive values set as plain Helm values. Helm stores release values unencrypted
+in the release Secret, so NOTES.txt warns about each one.
+*/}}
+{{- define "falcon-image-analyzer.plainTextSensitiveValues" -}}
+{{- $values := list -}}
+{{- if (.Values.crowdstrikeConfig).cid -}}{{- $values = append $values "crowdstrikeConfig.cid" -}}{{- end -}}
+{{- if ((.Values.global).falcon).cid -}}{{- $values = append $values "global.falcon.cid" -}}{{- end -}}
+{{- if (.Values.crowdstrikeConfig).clientID -}}{{- $values = append $values "crowdstrikeConfig.clientID" -}}{{- end -}}
+{{- if (.Values.crowdstrikeConfig).clientSecret -}}{{- $values = append $values "crowdstrikeConfig.clientSecret" -}}{{- end -}}
+{{- if (.Values.crowdstrikeConfig).dockerAPIToken -}}{{- $values = append $values "crowdstrikeConfig.dockerAPIToken" -}}{{- end -}}
+{{- if (.Values.image).registryConfigJSON -}}{{- $values = append $values "image.registryConfigJSON" -}}{{- end -}}
+{{- if ((.Values.global).containerRegistry).configJSON -}}{{- $values = append $values "global.containerRegistry.configJSON" -}}{{- end -}}
+{{- join ", " $values -}}
+{{- end -}}

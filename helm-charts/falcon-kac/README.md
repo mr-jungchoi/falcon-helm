@@ -27,6 +27,7 @@ Kubernetes cluster.
   - [Image Configuration](#image-configuration)
   - [Falcon Configuration Options](#falcon-configuration-options)
   - [Secret Management](#secret-management)
+    - [Protecting Sensitive Values](#protecting-sensitive-values)
     - [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)
   - [Secrets Store CSI Driver Integration](#secrets-store-csi-driver-integration)
   - [Admission Control](#admission-control)
@@ -128,6 +129,10 @@ The Falcon KAC does not monitor these namespaces:
 CID checksum, and then click **Copy your Customer ID checksum to the clipboard**.
 
 ## Install Falcon KAC Helm chart
+
+> [!WARNING]
+> The examples below pass the CID with `--set` for brevity. In production, store it in a Kubernetes
+> Secret and use `falconSecret`. See [Protecting Sensitive Values](#protecting-sensitive-values).
 
 - Install the Falcon KAC Helm chart to a new namespace:
   ```
@@ -286,6 +291,29 @@ Options for supplying sensitive Falcon values (CID, etc.) via a Kubernetes Secre
 |:--------------------------|:-----------------------------------------------------------------------------------------------------------------------|:--------|
 | `falconSecret.enabled`    | Use an existing Kubernetes secret to supply sensitive Falcon values. Must be `true` when `falcon.cid` is not set.      | `false` |
 | `falconSecret.secretName` | Name of the existing secret. Must be in the same namespace as the KAC deployment and must contain `FALCONCTL_OPT_CID`. | None    |
+
+### Protecting Sensitive Values
+
+> [!WARNING]
+> Don't store sensitive values in plain text. Helm stores release values unencrypted in the release
+> Secret, so anyone who can read Secrets in the release namespace, or run `helm get values`, can read
+> them. Values passed with `--set` also end up in your shell history and process list.
+
+The sensitive values are `falcon.cid`, `falcon.provisioning_token`, and `image.registryConfigJSON`. To keep them safe:
+
+1. Store the CID and provisioning token in a Kubernetes Secret (see [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)),
+   or in an external secret store with the Secrets Store CSI Driver.
+2. Use an existing image pull Secret instead of `registryConfigJSON`.
+3. Encrypt any values file that contains sensitive values before you commit or share it, for example
+   with [SOPS](https://github.com/getsops/sops) or [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets).
+4. Don't pass sensitive values with `--set`. Use `-f` with an encrypted values file instead.
+5. Enable [encryption at rest for Secrets](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/)
+   in your cluster, and limit who can read Secrets in the release namespace.
+
+When `falcon.cid` or `falcon.provisioning_token` are set as Helm values, the chart stores them in a
+`<release-fullname>-falcon-credentials` Secret, not a ConfigMap. They're still in the Helm release
+values, so the steps above still apply. The chart prints a warning after `helm install` and
+`helm upgrade` when sensitive values are set in plain text.
 
 ### Using Existing Kubernetes Secrets
 

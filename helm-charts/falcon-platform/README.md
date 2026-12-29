@@ -25,6 +25,7 @@ unified deployment and configuration.
   - [Falcon Platform Configuration](#falcon-platform-configuration)
   - [Global Configuration](#global-configuration)
   - [Component-Specific Configuration](#component-specific-configuration)
+  - [Protecting Sensitive Values](#protecting-sensitive-values)
   - [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)
   - [Secrets Store CSI Driver Integration](#secrets-store-csi-driver-integration)
 - [Upgrade Strategy](#upgrade-strategy)
@@ -216,8 +217,6 @@ export KAC_IMAGE_TAG=<your-falcon-kac-image-tag>
 export IAR_REGISTRY=<your-iar-registry>
 export IAR_IMAGE_TAG=<your-falcon-iar-image-tag>
 export CLUSTER_NAME=<your-cluster-name>
-export FALCON_CLIENT_ID=<your-falcon-client-id>
-export FALCON_CLIENT_SECRET=<your-falcon-client-secret>
 ```
 
 ### 2. Add the Helm Repository
@@ -226,11 +225,25 @@ helm repo add crowdstrike https://crowdstrike.github.io/falcon-helm
 helm repo update
 ```
 
-### 3. Deploy the Helm Chart
+### 3. Store the image analyzer credentials in a Secret
 
-Deploy all 3 components using `--set` arguments to pass configuration values directly. The
-`createComponentNamespaces=true` setting automatically creates the required namespaces for each
-component.
+Don't pass the Falcon API client secret with `--set`: Helm stores release values unencrypted, and
+`--set` values end up in your shell history. Create a Secret in the image analyzer namespace instead.
+Read the values from a secret manager or prompt for them, so they don't end up in your shell history:
+
+```bash
+kubectl create namespace falcon-image-analyzer
+kubectl create secret generic falcon-iar-credentials -n falcon-image-analyzer \
+  --from-literal=AGENT_CLIENT_ID="$FALCON_CLIENT_ID" \
+  --from-literal=AGENT_CLIENT_SECRET="$FALCON_CLIENT_SECRET" \
+  --from-literal=AGENT_CID="$FALCON_CID"
+```
+
+### 4. Deploy the Helm Chart
+
+Deploy all 3 components. The `createComponentNamespaces=true` setting creates any component namespaces
+that don't exist yet. See [Protecting Sensitive Values](#protecting-sensitive-values) to also keep the
+CID and registry credentials out of `--set`.
 
 ```bash
 helm install falcon-platform crowdstrike/falcon-platform --version 1.0.0 \
@@ -247,8 +260,7 @@ helm install falcon-platform crowdstrike/falcon-platform --version 1.0.0 \
   --set falcon-image-analyzer.image.repository=$IAR_REGISTRY \
   --set falcon-image-analyzer.image.tag=$IAR_IMAGE_TAG \
   --set falcon-image-analyzer.crowdstrikeConfig.clusterName=$CLUSTER_NAME \
-  --set falcon-image-analyzer.crowdstrikeConfig.clientID=$FALCON_CLIENT_ID \
-  --set falcon-image-analyzer.crowdstrikeConfig.clientSecret=$FALCON_CLIENT_SECRET
+  --set falcon-image-analyzer.crowdstrikeConfig.existingSecret=falcon-iar-credentials
 ```
 
 ## Verify Falcon Platform Deployment
@@ -505,6 +517,31 @@ Falcon Image Analyzer specific configurations must be prefixed with `falcon-imag
 | `falcon-image-analyzer.secretsStore.azure.tenantID`                 | Overrides global.secretsStore.azure.tenantID for this component |
 | `falcon-image-analyzer.secretsStore.azure.clientID`                 | Overrides global.secretsStore.azure.clientID for this component |
 
+
+### Protecting Sensitive Values
+
+> [!WARNING]
+> Don't store sensitive values in plain text. Helm stores release values unencrypted in the release
+> Secret, so anyone who can read Secrets in the release namespace, or run `helm get values`, can read
+> them. Values passed with `--set` also end up in your shell history and process list.
+
+The sensitive values are `global.falcon.cid`, `global.containerRegistry.configJSON`, each component's
+`falcon.cid` and `falcon.provisioning_token`, `falcon-image-analyzer.crowdstrikeConfig.clientID`,
+`clientSecret`, `cid`, and `dockerAPIToken`, and each component's `registryConfigJSON`. To keep them safe:
+
+1. Store them in Kubernetes Secrets with `global.falconSecret` (see
+   [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)), or in an external secret store
+   (see [Secrets Store CSI Driver Integration](#secrets-store-csi-driver-integration)). Each Secret must exist
+   in the component's namespace.
+2. Use an existing image pull Secret (`global.containerRegistry.pullSecret`) instead of `configJSON`.
+3. Encrypt any values file that contains sensitive values before you commit or share it, for example
+   with [SOPS](https://github.com/getsops/sops) or [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets).
+4. Don't pass sensitive values with `--set`. Use `-f` with an encrypted values file instead.
+5. Enable [encryption at rest for Secrets](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/)
+   in your cluster, and limit who can read Secrets in the component namespaces.
+
+Each component chart prints a warning after `helm install` and `helm upgrade` when sensitive values are
+set in plain text.
 
 ### Using Existing Kubernetes Secrets
 

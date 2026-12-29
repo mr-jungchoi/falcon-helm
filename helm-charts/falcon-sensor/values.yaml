@@ -322,6 +322,8 @@ testing:
   labelNamespace: false
 
 # falcon.cid is required unless falconSecret.enabled is true and FALCONCTL_OPT_CID is already defined in an existing secret.
+# WARNING: Helm stores values unencrypted. Don't store sensitive values in plain text; use falconSecret or
+# secretsStore, and encrypt any values file that contains them. See "Protecting Sensitive Values" in the README.
 falcon:
   cid:
   cloud:

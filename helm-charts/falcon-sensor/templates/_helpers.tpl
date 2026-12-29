@@ -437,3 +437,19 @@ Validate OpenShift configuration: container sensor is not supported in OpenShift
 {{- fail "OpenShift mode (node.openshift.enabled) is only supported with the node DaemonSet. The container sensor (container.enabled) is not fully supported on OpenShift." -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Comma-separated list of sensitive values set as plain Helm values. Helm stores release values unencrypted
+in the release Secret, so NOTES.txt warns about each one.
+*/}}
+{{- define "falcon-sensor.plainTextSensitiveValues" -}}
+{{- $values := list -}}
+{{- if (.Values.falcon).cid -}}{{- $values = append $values "falcon.cid" -}}{{- end -}}
+{{- if ((.Values.global).falcon).cid -}}{{- $values = append $values "global.falcon.cid" -}}{{- end -}}
+{{- if (.Values.falcon).provisioning_token -}}{{- $values = append $values "falcon.provisioning_token" -}}{{- end -}}
+{{- if ((.Values.node).image).registryConfigJSON -}}{{- $values = append $values "node.image.registryConfigJSON" -}}{{- end -}}
+{{- if (((.Values.container).image).pullSecrets).registryConfigJSON -}}{{- $values = append $values "container.image.pullSecrets.registryConfigJSON" -}}{{- end -}}
+{{- if ((.Values.global).containerRegistry).configJSON -}}{{- $values = append $values "global.containerRegistry.configJSON" -}}{{- end -}}
+{{- if ((.Values.container).aitap).aidrCollectorApiToken -}}{{- $values = append $values "container.aitap.aidrCollectorApiToken" -}}{{- end -}}
+{{- join ", " $values -}}
+{{- end -}}

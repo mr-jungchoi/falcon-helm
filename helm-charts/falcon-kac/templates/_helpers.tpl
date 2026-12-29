@@ -316,3 +316,17 @@ OpenShift createSCC — false if either chart-level or global disables it.
 {{- define "falcon-kac.openshiftCreateSCC" -}}
 {{- and .Values.openshift.createSCC .Values.global.openshift.createSCC -}}
 {{- end -}}
+
+{{/*
+Comma-separated list of sensitive values set as plain Helm values. Helm stores release values unencrypted
+in the release Secret, so NOTES.txt warns about each one.
+*/}}
+{{- define "falcon-kac.plainTextSensitiveValues" -}}
+{{- $values := list -}}
+{{- if (.Values.falcon).cid -}}{{- $values = append $values "falcon.cid" -}}{{- end -}}
+{{- if ((.Values.global).falcon).cid -}}{{- $values = append $values "global.falcon.cid" -}}{{- end -}}
+{{- if (.Values.falcon).provisioning_token -}}{{- $values = append $values "falcon.provisioning_token" -}}{{- end -}}
+{{- if (.Values.image).registryConfigJSON -}}{{- $values = append $values "image.registryConfigJSON" -}}{{- end -}}
+{{- if ((.Values.global).containerRegistry).configJSON -}}{{- $values = append $values "global.containerRegistry.configJSON" -}}{{- end -}}
+{{- join ", " $values -}}
+{{- end -}}

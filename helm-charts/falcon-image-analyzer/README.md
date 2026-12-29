@@ -166,6 +166,12 @@ Note:
 
 - For ease of installation and avoiding complication, the recommended way to install IAR is to create a `config_values.yaml` file at some path like below
 
+> [!WARNING]
+> Don't store the Falcon API client secret, CID, or registry credentials in plain text. Helm stores
+> release values unencrypted, and values passed with `--set` end up in your shell history. Create the
+> `falcon-credentials` Secret first, as shown in [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets),
+> and encrypt any values file that contains sensitive values, for example with [SOPS](https://github.com/getsops/sops).
+
 For deployment
 ```
 deployment:
@@ -176,7 +182,7 @@ deployment:
 serviceAccount:
   # Annotations to add to the service account
   annotations:
-    eks.amazonaws.com/role-arn: arn:aws:iam::532730071073:role/svc-devtest-cwpp-oidc-eks
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/my-role
 
 
 #optional. Use if target registries are private with secret. See section Authentication for Private Registries for more details
@@ -195,12 +201,10 @@ image:
   # $ cat ~/.docker/config.json | base64 -
   registryConfigJSON:
 crowdstrikeConfig:
-  clientID: "xxxxxxxxxxx"
-  clientSecret: "yyyyyyyyyyyy"
+  # The client ID, client secret, and CID come from this Secret. See "Using Existing Kubernetes Secrets".
+  existingSecret: falcon-credentials
   clusterName: my-test-cluster
   agentRegion: us-1 or us-2 or us-3 or eu-1 or gov1 or gov2
-  cid: MYCID-XY
-  dockerAPIToken: asdfsfsdfsfsd ( Crowdstrike Artifacotry Token for IAR Image )
 
 ```
 
@@ -215,7 +219,7 @@ daemonset:
 serviceAccount:
   # Annotations to add to the service account
   annotations:
-    eks.amazonaws.com/role-arn: arn:aws:iam::532730071073:role/svc-devtest-cwpp-oidc-eks
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/my-role
 
 
 #optional. Use if target registries are private with secret. See section Authentication for Private Registries for more details
@@ -235,13 +239,11 @@ image:
   registryConfigJSON:
 
 crowdstrikeConfig:
-  clientID: "xxxxxxxxxxx"
-  clientSecret: "yyyyyyyyyyyy"
+  # The client ID, client secret, and CID come from this Secret. See "Using Existing Kubernetes Secrets".
+  existingSecret: falcon-credentials
   clusterName: my-test-cluster
   agentRegion: us-1 or us-2 or us-3 or eu-1 or gov1 or gov2
   agentRuntime: containerd or crio or podman or docker
-  cid: MYCID-XY
-  dockerAPIToken: asdfsfsdfsfsd ( Crowdstrike Artifacotry Token for IAR Image )
 
 ```
 
