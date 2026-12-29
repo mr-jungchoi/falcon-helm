@@ -155,6 +155,7 @@ spec:
       annotations:
         sensor.falcon-system.crowdstrike.com/injection: disabled
         checksum/configmap: {{ include (print $.Template.BasePath "/cg-controller/configmap.yaml") . | sha256sum | quote }}
+        checksum/falcon-credentials: {{ include (print $.Template.BasePath "/falcon-credentials-secret.yaml") . | sha256sum | quote }}
         {{- if and (include "falcon-clusterguard.openshiftEnabled" . | eq "true") .Values.clusterguardController.hostNetwork }}
         openshift.io/scc: {{ include "falcon-clusterguard.cgControllerSccName" . }}
         {{- end }}
@@ -230,6 +231,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "falcon-clusterguard.cgControllerConfigMapName" . }}
+            {{- if (include "falcon-clusterguard.falconCredentialsSecretEnabled" $ | eq "true") }}
+            - secretRef:
+                name: {{ include "falcon-clusterguard.falconCredentialsSecretName" $ }}
+            {{- end }}
             {{- if and $falconSecretEnabled (not $csiEnabled) }}
             - secretRef:
                 name: {{ $falconSecretName }}
@@ -309,6 +314,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "falcon-clusterguard.cgControllerConfigMapName" . }}
+            {{- if (include "falcon-clusterguard.falconCredentialsSecretEnabled" $ | eq "true") }}
+            - secretRef:
+                name: {{ include "falcon-clusterguard.falconCredentialsSecretName" $ }}
+            {{- end }}
             {{- if and $falconSecretEnabled (not $csiEnabled) }}
             - secretRef:
                 name: {{ $falconSecretName }}
@@ -369,6 +378,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "falcon-clusterguard.cgControllerConfigMapName" . }}
+            {{- if (include "falcon-clusterguard.falconCredentialsSecretEnabled" $ | eq "true") }}
+            - secretRef:
+                name: {{ include "falcon-clusterguard.falconCredentialsSecretName" $ }}
+            {{- end }}
           {{- if and $falconSecretEnabled (not $csiEnabled) }}
             - secretRef:
                 name: {{ $falconSecretName }}

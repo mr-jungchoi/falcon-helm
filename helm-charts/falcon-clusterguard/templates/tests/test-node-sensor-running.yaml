@@ -31,6 +31,12 @@ spec:
 
           echo "--- Checking supporting resources ---"
           check_exists configmap "{{ include "falcon-clusterguard.nodeConfigMapName" . }}"
+          check_equal "ConfigMap has no FALCONCTL_OPT_CID or FALCONCTL_OPT_PROVISIONING_TOKEN" \
+            "$(kubectl get configmap "{{ include "falcon-clusterguard.nodeConfigMapName" . }}" -n "${NS}" -o jsonpath='{.data.FALCONCTL_OPT_CID}{.data.FALCONCTL_OPT_PROVISIONING_TOKEN}' 2>&1)" \
+            ""
+          {{- if (include "falcon-clusterguard.falconCredentialsSecretEnabled" . | eq "true") }}
+          check_exists secret "{{ include "falcon-clusterguard.falconCredentialsSecretName" . }}"
+          {{- end }}
           check_exists serviceaccount "{{ include "falcon-clusterguard.nodeServiceAccountName" . }}"
           check_exists clusterrole "{{ $fullname }}-node-access-role"
           check_exists clusterrolebinding "{{ $fullname }}-node-crb"

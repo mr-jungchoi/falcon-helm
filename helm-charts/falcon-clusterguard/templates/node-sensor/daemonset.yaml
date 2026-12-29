@@ -39,6 +39,7 @@ spec:
         openshift.io/scc: {{ include "falcon-clusterguard.nodeSccName" . }}
         {{- end }}
         checksum/configmap: {{ include (print $.Template.BasePath "/node-sensor/configmap.yaml") . | sha256sum | quote }}
+        checksum/falcon-credentials: {{ include (print $.Template.BasePath "/falcon-credentials-secret.yaml") . | sha256sum | quote }}
         {{- range $key, $value := .Values.nodeSensor.podAnnotations }}
         {{ $key }}: {{ $value | quote }}
         {{- end }}
@@ -196,6 +197,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "falcon-clusterguard.nodeConfigMapName" . }}
+            {{- if (include "falcon-clusterguard.falconCredentialsSecretEnabled" $ | eq "true") }}
+            - secretRef:
+                name: {{ include "falcon-clusterguard.falconCredentialsSecretName" $ }}
+            {{- end }}
             {{- if and (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") (not (include "falcon-clusterguard.csiEnabled" . | eq "true")) }}
             - secretRef:
                 name: {{ include "falcon-clusterguard.falconSecretName" . }}

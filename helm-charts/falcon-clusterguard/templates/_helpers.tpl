@@ -604,6 +604,26 @@ Get Falcon secret name
 {{- end -}}
 
 {{/*
+Name of the Secret the chart creates for falcon.cid and falcon.provisioning_token.
+*/}}
+{{- define "falcon-clusterguard.falconCredentialsSecretName" -}}
+{{- printf "%s-falcon-credentials" (include "falcon-clusterguard.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+Returns "true" when falcon.cid or falcon.provisioning_token are set as Helm values, so the chart stores
+them in its own Secret. With falconSecret or secretsStore they come from that source instead. cleanupOnly
+deploys nothing that reads them.
+*/}}
+{{- define "falcon-clusterguard.falconCredentialsSecretEnabled" -}}
+{{- if and (not .Values.cleanupOnly) (not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true")) (not (include "falcon-clusterguard.csiEnabled" . | eq "true")) -}}
+{{- if or (include "falcon-clusterguard.falconCid" .) .Values.falcon.provisioning_token -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Validate exactly one of falcon.cid, falconSecret, or secretsStore is configured.
 */}}
 {{- define "falcon-clusterguard.validateOneOfFalconCidOrFalconSecret" -}}
