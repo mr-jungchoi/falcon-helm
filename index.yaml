@@ -136,6 +136,35 @@ entries:
   falcon-clusterguard:
   - apiVersion: v2
     appVersion: "8.14"
+    created: "2026-12-30T19:31:25.479061673Z"
+    description: A Helm chart to deploy CrowdStrike Falcon Cluster Guard (FCG) - a
+      unified K8s security service combining node sensor, cluster visibility, admission
+      controller, and image analyzer.
+    digest: 9948736f8a35047bf46db8df4b4a1b8fbb49c53c53f084d4d4a8134568f9e329
+    home: https://crowdstrike.com
+    icon: https://raw.githubusercontent.com/CrowdStrike/falcon-helm/main/images/crowdstrike-logo.svg
+    keywords:
+    - CrowdStrike
+    - Falcon
+    - EDR
+    - kubernetes
+    - security
+    - monitoring
+    - alerting
+    - clusterguard
+    kubeVersion: '>1.22.0-0'
+    maintainers:
+    - email: integrations@crowdstrike.com
+      name: CrowdStrike Deployment Engineering
+    name: falcon-clusterguard
+    sources:
+    - https://github.com/CrowdStrike/falcon-helm
+    type: application
+    urls:
+    - https://github.com/mr-jungchoi/falcon-helm/releases/download/falcon-clusterguard-1.0.0-rc.1/falcon-clusterguard-1.0.0-rc.1.tgz
+    version: 1.0.0-rc.1
+  - apiVersion: v2
+    appVersion: "8.14"
     created: "2026-11-13T19:52:45.644274684Z"
     description: A Helm chart to deploy CrowdStrike Falcon Cluster Guard (FCG) - a
       unified K8s security service combining node sensor, cluster visibility, admission
@@ -2410,6 +2439,43 @@ entries:
     - https://github.com/CrowdStrike/falcon-helm/releases/download/falcon-kac-1.0.0/falcon-kac-1.0.0.tgz
     version: 1.0.0
   falcon-platform:
+  - apiVersion: v2
+    created: "2026-12-30T19:31:26.13871302Z"
+    dependencies:
+    - condition: falcon-clusterguard.enabled
+      name: falcon-clusterguard
+      repository: file://../falcon-clusterguard
+      version: 1.0.0-rc.1
+    - condition: falcon-sensor.enabled
+      name: falcon-sensor
+      repository: file://../falcon-sensor
+      version: 1.37.0
+    description: A comprehensive Helm umbrella chart to deploy the complete CrowdStrike
+      Falcon platform for Kubernetes runtime security
+    digest: 935ded2bdf7a2f5e47c59d3da816b9c02d64cb02b8e3972b4e0b9ab27a0abae7
+    home: https://crowdstrike.com
+    icon: https://raw.githubusercontent.com/CrowdStrike/falcon-helm/main/images/crowdstrike-logo.svg
+    keywords:
+    - CrowdStrike
+    - Falcon
+    - EDR
+    - kubernetes
+    - security
+    - monitoring
+    - alerting
+    - platform
+    - umbrella
+    kubeVersion: '>1.22.0-0'
+    maintainers:
+    - email: integrations@crowdstrike.com
+      name: CrowdStrike Solutions Architecture
+    name: falcon-platform
+    sources:
+    - https://github.com/CrowdStrike/falcon-helm
+    type: application
+    urls:
+    - https://github.com/mr-jungchoi/falcon-helm/releases/download/falcon-platform-2.0.0-rc.2/falcon-platform-2.0.0-rc.2.tgz
+    version: 2.0.0-rc.2
   - apiVersion: v2
     created: "2026-12-21T19:37:21.693794483Z"
     dependencies:
@@ -7719,4 +7785,4 @@ entries:
     urls:
     - https://github.com/CrowdStrike/falcon-helm/releases/download/registry-scanner-0.1.0/registry-scanner-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-21T19:37:22.015397931Z"
+generated: "2026-12-30T19:31:26.590884548Z"
